@@ -22,6 +22,18 @@ export function blobToDataUrl(blob: Blob): Promise<string> {
 /**
  * Downloads a remote image through an off-screen HTML5 canvas and converts it into a Base64 PNG Data URL.
  */
+const FAVICON_FETCH_TIMEOUT_MS = 4500
+
+async function fetchWithTimeout(url: string, init?: RequestInit, timeoutMs = FAVICON_FETCH_TIMEOUT_MS): Promise<Response> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    return await fetch(url, { ...init, signal: controller.signal })
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export function convertImageUrlToDataUrl(imageUrl: string): Promise<string> {
   return new Promise((resolve, reject) => {
     if (imageUrl.startsWith('data:')) {
@@ -31,11 +43,18 @@ export function convertImageUrlToDataUrl(imageUrl: string): Promise<string> {
 
     const img = new Image()
     img.crossOrigin = 'anonymous'
+    const timeoutId = setTimeout(() => {
+      img.src = ''
+      reject(new Error(`Timed out loading image from ${imageUrl}`))
+    }, FAVICON_FETCH_TIMEOUT_MS)
 
     img.onload = () => {
+      clearTimeout(timeoutId)
       try {
         const canvas = document.createElement('canvas')
-        const size = Math.min(Math.max(img.naturalWidth || 64, img.naturalHeight || 64, 64), 128)
+        const natW = img.naturalWidth || 64
+        const natH = img.naturalHeight || 64
+        const size = Math.min(Math.max(natW, natH, 64), 128)
         canvas.width = size
         canvas.height = size
         const ctx = canvas.getContext('2d')
@@ -43,7 +62,12 @@ export function convertImageUrlToDataUrl(imageUrl: string): Promise<string> {
           reject(new Error('Canvas 2D context unavailable'))
           return
         }
-        ctx.drawImage(img, 0, 0, size, size)
+        const scale = Math.min(size / natW, size / natH)
+        const drawW = natW * scale
+        const drawH = natH * scale
+        const dx = (size - drawW) / 2
+        const dy = (size - drawH) / 2
+        ctx.drawImage(img, dx, dy, drawW, drawH)
         const dataUrl = canvas.toDataURL('image/png')
         resolve(dataUrl)
       } catch (err) {
@@ -52,6 +76,7 @@ export function convertImageUrlToDataUrl(imageUrl: string): Promise<string> {
     }
 
     img.onerror = () => {
+      clearTimeout(timeoutId)
       reject(new Error(`Failed to load image from ${imageUrl}`))
     }
 
@@ -152,7 +177,7 @@ export async function fetchLiveSearchFavicon(url: string): Promise<string | null
   for (const candidate of candidateUrls) {
     // 1. Try direct CORS fetch (best for SVGs & crisp lossless PNGs)
     try {
-      const res = await fetch(candidate, { mode: 'cors' })
+      const res = await fetchWithTimeout(candidate, { mode: 'cors' })
       if (res.ok) {
         const blob = await res.blob()
         if (blob && blob.size > 80) {
@@ -198,7 +223,7 @@ export async function resolveAndCacheSearchFavicon(
   // If user provided a custom HTTP URL, convert that remote image to Base64
   if (preferredIcon && preferredIcon.startsWith('http')) {
     try {
-      const customFetch = await fetch(preferredIcon, { mode: 'cors' })
+      const customFetch = await fetchWithTimeout(preferredIcon, { mode: 'cors' })
       if (customFetch.ok) {
         const blob = await customFetch.blob()
         const dataUrl = await blobToDataUrl(blob)
@@ -247,13 +272,20 @@ export async function migrateSearchEnginesToPermanentCache(
       engine.icon === engine.id ||
       ['google', 'duckduckgo', 'bing', 'brave', 'perplexity', 'chatgpt', 'claude', 'gemini', 'phind', 'kagi', 'ecosia', 'yahoo', 'youtube', 'github'].includes(engine.icon.toLowerCase())
 
-    const isUncachedHttp = engine.icon && engine.icon.startsWith('http')
-    const isGoogle = engine.id === 'google' || (engine.url && engine.url.includes('google.com'))
-    const isBing = engine.id === 'bing' || (engine.url && engine.url.includes('bing.com'))
+    const isUncachedHttp = Boolean(engine.icon && engine.icon.startsWith('http'))
+    const domain = engine.url ? extractEngineDomain(engine.url) : ''
+    const isGemini = domain === 'gemini.google.com' || engine.id === 'gemini'
+    const isGoogle =
+      !isGemini &&
+      (engine.id === 'google' || domain === 'google.com' || domain.endsWith('.google.com'))
+    const isBing =
+      !isGemini &&
+      (engine.id === 'bing' || domain === 'bing.com' || domain.endsWith('.bing.com'))
     // Detect bad legacy cache (e.g. Google S2 blue magnifying glass which is < 1500 chars)
     const isBadLegacyIcon = Boolean(
       (isGoogle || isBing) &&
       engine.iconType !== 'upload' &&
+      engine.iconType !== 'custom' &&
       engine.icon &&
       engine.icon.startsWith('data:image/') &&
       engine.icon.length < 1500
@@ -267,7 +299,11 @@ export async function migrateSearchEnginesToPermanentCache(
           isBadLegacyIcon
         )
         if (cachedIcon && cachedIcon.startsWith('data:image/')) {
-          updatedEngines.push({ ...engine, icon: cachedIcon, iconType: 'favicon' })
+          updatedEngines.push({
+            ...engine,
+            icon: cachedIcon,
+            iconType: engine.iconType === 'custom' || engine.iconType === 'upload' ? engine.iconType : 'favicon',
+          })
           hasChanges = true
           continue
         }

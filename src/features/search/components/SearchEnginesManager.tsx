@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import type React from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
@@ -32,6 +32,12 @@ export const SearchEnginesManager: React.FC<SearchEnginesManagerProps> = ({
 }) => {
   const [isEditorOpen, setIsEditorOpen] = useState(false)
   const [editingEngine, setEditingEngine] = useState<SearchEngineItem | null>(null)
+  const latestEnginesRef = useRef(engines)
+  const pendingPresetIdsRef = useRef<Set<string>>(new Set())
+
+  useEffect(() => {
+    latestEnginesRef.current = engines
+  }, [engines])
 
   const handleOpenAdd = () => {
     setEditingEngine(null)
@@ -54,12 +60,13 @@ export const SearchEnginesManager: React.FC<SearchEnginesManagerProps> = ({
       } catch {}
     }
 
-    const exists = engines.some((e) => e.id === engineToSave.id)
-    if (exists) {
-      onUpdateEngines(engines.map((e) => (e.id === engineToSave.id ? engineToSave : e)))
-    } else {
-      onUpdateEngines([...engines, engineToSave])
-    }
+    const currentEngines = latestEnginesRef.current
+    const exists = currentEngines.some((e) => e.id === engineToSave.id)
+    const nextEngines = exists
+      ? currentEngines.map((e) => (e.id === engineToSave.id ? engineToSave : e))
+      : [...currentEngines, engineToSave]
+    latestEnginesRef.current = nextEngines
+    onUpdateEngines(nextEngines)
   }
 
   const handleDelete = (id: string) => {
@@ -96,20 +103,35 @@ export const SearchEnginesManager: React.FC<SearchEnginesManagerProps> = ({
   }
 
   const handleAddPreset = async (preset: (typeof SEARCH_ENGINE_PRESETS)[0]) => {
-    const alreadyExists = engines.some(
+    if (pendingPresetIdsRef.current.has(preset.id)) return
+    const alreadyExists = latestEnginesRef.current.some(
       (e) => e.id === preset.id || e.url.toLowerCase() === preset.url.toLowerCase(),
     )
     if (alreadyExists) return
 
-    // Immediately resolve and bake the live site favicon into permanent Base64 Data URL
-    const cachedIcon = await resolveAndCacheSearchFavicon(preset.url, preset.icon)
-    const engineWithLiveIcon: SearchEngineItem = {
-      ...preset,
-      icon: cachedIcon || '',
-      iconType: 'favicon',
+    pendingPresetIdsRef.current.add(preset.id)
+    try {
+      // Immediately resolve and bake the live site favicon into permanent Base64 Data URL
+      const cachedIcon = await resolveAndCacheSearchFavicon(preset.url, preset.icon)
+      const currentEngines = latestEnginesRef.current
+      if (
+        currentEngines.some(
+          (e) => e.id === preset.id || e.url.toLowerCase() === preset.url.toLowerCase(),
+        )
+      ) {
+        return
+      }
+      const engineWithLiveIcon: SearchEngineItem = {
+        ...preset,
+        icon: cachedIcon || '',
+        iconType: 'favicon',
+      }
+      const nextEngines = [...currentEngines, engineWithLiveIcon]
+      latestEnginesRef.current = nextEngines
+      onUpdateEngines(nextEngines)
+    } finally {
+      pendingPresetIdsRef.current.delete(preset.id)
     }
-
-    onUpdateEngines([...engines, engineWithLiveIcon])
   }
 
   const handleResetDefaults = () => {
@@ -178,7 +200,7 @@ export const SearchEnginesManager: React.FC<SearchEnginesManagerProps> = ({
             <button
               type="button"
               onClick={handleOpenAdd}
-              className="px-3 py-1.5 rounded-xl bg-[var(--accent-color)] hover:opacity-90 text-[var(--accent-contrast,#ffffff)] text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all border-0 outline-none shadow-none"
+              className="px-3 py-1.5 rounded-xl bg-[var(--accent-color)] hover:opacity-90 text-[var(--accent-contrast,#ffffff)] text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-[background-color,color,opacity,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] border-0 outline-none shadow-none"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add Engine</span>
@@ -197,10 +219,14 @@ export const SearchEnginesManager: React.FC<SearchEnginesManagerProps> = ({
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -10 }}
-                  transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                  className={`flex items-center justify-between p-3 rounded-2xl transition-all border-0 outline-none shadow-xs ${
+                  transition={{
+                    layout: { type: 'spring', stiffness: 360, damping: 32 },
+                    opacity: { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
+                    y: { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
+                  }}
+                  className={`flex items-center justify-between p-3 rounded-2xl transition-colors duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] border-0 outline-none shadow-xs ${
                     isDefault
-                      ? 'bg-rose-50/90 dark:bg-[var(--accent-color)]/15'
+                      ? 'bg-[var(--accent-color)]/15'
                       : 'bg-white dark:bg-black/35 hover:bg-[#fcfbf9] dark:hover:bg-black/50'
                   }`}
                 >

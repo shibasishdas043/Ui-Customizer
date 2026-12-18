@@ -31,16 +31,8 @@ export function useThemeIsDark(): boolean {
       attributeFilter: ['class', 'data-theme'],
     })
 
-    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
-    const handleMediaChange = () => {
-      // Small timeout to allow App.tsx listener to update html classes first
-      setTimeout(updateDark, 10)
-    }
-    mediaQuery.addEventListener('change', handleMediaChange)
-
     return () => {
       observer.disconnect()
-      mediaQuery.removeEventListener('change', handleMediaChange)
     }
   }, [])
 

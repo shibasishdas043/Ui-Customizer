@@ -259,12 +259,14 @@ float sampleHeight(vec2 coord, out vec2 slope) {
   vec3 dx = vec3(f.x - 0.5, -2.0 * f.x, 0.5 + f.x);
   vec3 dy = vec3(f.y - 0.5, -2.0 * f.y, 0.5 + f.y);
   ivec2 base = ivec2(i) - 1;
+  ivec2 maxCoord = textureSize(uHeightField, 0) - ivec2(1);
   float total = 0.0;
   slope = vec2(0.0);
   for (int y = 0; y < 3; y++) {
-    float a = texelFetch(uHeightField, base + ivec2(0, y), 0).r;
-    float b = texelFetch(uHeightField, base + ivec2(1, y), 0).r;
-    float c = texelFetch(uHeightField, base + ivec2(2, y), 0).r;
+    int cy = clamp(base.y + y, 0, maxCoord.y);
+    float a = texelFetch(uHeightField, ivec2(clamp(base.x, 0, maxCoord.x), cy), 0).r;
+    float b = texelFetch(uHeightField, ivec2(clamp(base.x + 1, 0, maxCoord.x), cy), 0).r;
+    float c = texelFetch(uHeightField, ivec2(clamp(base.x + 2, 0, maxCoord.x), cy), 0).r;
     float row = a * wx.x + b * wx.y + c * wx.z;
     total += row * wy[y];
     slope += vec2((a * dx.x + b * dx.y + c * dx.z) * wy[y], row * dy[y]);
@@ -635,7 +637,12 @@ const link = (gl: WebGL2RenderingContext, vertexSource: string, fragmentSource: 
   const vertex = compile(gl, gl.VERTEX_SHADER, vertexSource)
   const fragment = compile(gl, gl.FRAGMENT_SHADER, fragmentSource)
   const program = gl.createProgram()
-  if (!vertex || !fragment || !program) return null
+  if (!vertex || !fragment || !program) {
+    if (vertex) gl.deleteShader(vertex)
+    if (fragment) gl.deleteShader(fragment)
+    if (program) gl.deleteProgram(program)
+    return null
+  }
   gl.attachShader(program, vertex)
   gl.attachShader(program, fragment)
   gl.linkProgram(program)
@@ -659,9 +666,13 @@ const toRgb = (colorVal?: string): [number, number, number] => {
   let val = colorVal.trim()
   if (val.startsWith('var(')) {
     try {
-      const varName = val.replace(/^var\(\s*|\s*\)$/g, '').split(',')[0].trim()
+      const inner = val.slice(4, -1).trim()
+      const commaIdx = inner.indexOf(',')
+      const varName = (commaIdx >= 0 ? inner.slice(0, commaIdx) : inner).trim()
+      const fallback = commaIdx >= 0 ? inner.slice(commaIdx + 1).trim() : ''
       const resolved = getComputedStyle(document.documentElement).getPropertyValue(varName).trim()
       if (resolved) val = resolved
+      else if (fallback) val = fallback
     } catch {
       // Fallback
     }
@@ -849,10 +860,26 @@ export const Topography: React.FC<TopographyProps> = ({
     const blurProgram = link(gl, FULLSCREEN, BLUR)
     const compositeProgram = link(gl, FULLSCREEN, COMPOSITE)
     const markerProgram = link(gl, MARKER_VERTEX, MARKER_FRAGMENT)
-    if (!terrain || !downProgram || !blurProgram || !compositeProgram || !markerProgram) return undefined
+    if (!terrain || !downProgram || !blurProgram || !compositeProgram || !markerProgram) {
+      ;[terrain, fieldProgram, sculptProgram, downProgram, blurProgram, compositeProgram, markerProgram].forEach(
+        p => p && gl.deleteProgram(p.program)
+      )
+      return undefined
+    }
 
-    const onContextLost = (event: Event) => event.preventDefault()
-    const onContextRestored = () => setGeneration(value => value + 1)
+    let contextLost = false
+    const onContextLost = (event: Event) => {
+      event.preventDefault()
+      contextLost = true
+      if (raf) {
+        cancelAnimationFrame(raf)
+        raf = 0
+      }
+    }
+    const onContextRestored = () => {
+      contextLost = false
+      setGeneration(value => value + 1)
+    }
     canvas.addEventListener('webglcontextlost', onContextLost)
     canvas.addEventListener('webglcontextrestored', onContextRestored)
 
@@ -917,12 +944,15 @@ export const Topography: React.FC<TopographyProps> = ({
     } = { texture: null, heights: null, framebuffer: gl.createFramebuffer(), width: 0, height: 0 }
     let sculptIndex = 0
 
+    const maxTexSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number
     const reserveField = (width: number, height: number) => {
-      if (field.texture && width <= field.width && height <= field.height) return
+      const clampedW = Math.min(width, maxTexSize)
+      const clampedH = Math.min(height, maxTexSize)
+      if (field.texture && clampedW <= field.width && clampedH <= field.height) return
       if (field.texture) gl.deleteTexture(field.texture)
       if (field.heights) gl.deleteTexture(field.heights)
-      field.width = Math.max(width, Math.ceil(field.width * 1.25), 64)
-      field.height = Math.max(height, Math.ceil(field.height * 1.25), 64)
+      field.width = Math.min(maxTexSize, Math.max(clampedW, Math.ceil(field.width * 1.25), 64))
+      field.height = Math.min(maxTexSize, Math.max(clampedH, Math.ceil(field.height * 1.25), 64))
       field.texture = createTexture(field.width, field.height, gl.RGBA16F, gl.CLAMP_TO_EDGE)
       field.heights = createTexture(field.width, field.height, gl.R32F, gl.CLAMP_TO_EDGE)
       gl.bindTexture(gl.TEXTURE_2D, field.heights)
@@ -1400,7 +1430,7 @@ export const Topography: React.FC<TopographyProps> = ({
 
     const frame = (now: number) => {
       raf = 0
-      if (!visible || document.hidden) return
+      if (contextLost || !visible || document.hidden) return
       const s = settingsRef.current
       if (s.dpr !== sizedDpr) resize()
       const dt = last ? clamp((now - last) / 1000, 0, 1 / 20) : 1 / 60
@@ -1512,7 +1542,7 @@ export const Topography: React.FC<TopographyProps> = ({
 
     function wake() {
       quiet = 0
-      if (!raf && visible && !document.hidden) {
+      if (!contextLost && !raf && visible && !document.hidden) {
         last = 0
         raf = requestAnimationFrame(frame)
       }
@@ -1618,7 +1648,6 @@ export const Topography: React.FC<TopographyProps> = ({
       ;[terrain, fieldProgram, sculptProgram, downProgram, blurProgram, compositeProgram, markerProgram].forEach(
         program => program && gl.deleteProgram(program.program)
       )
-      gl.getExtension('WEBGL_lose_context')?.loseContext()
     }
   }, [generation])
 

@@ -48,18 +48,27 @@ function getBaseUrlKey(url: string): string {
   if (url.startsWith('data:') || url.startsWith('blob:')) return ''
   try {
     const parsed = new URL(url.startsWith('http') ? url : `https://${url}`)
-    return `${parsed.origin}${parsed.pathname}`
+    const host = parsed.hostname.toLowerCase()
+    // Only collapse resize/quality params on CDN hosts whose pathname uniquely identifies the photo
+    if (host.includes('images.unsplash.com') || host.includes('images.pexels.com')) {
+      return `${parsed.origin}${parsed.pathname}`
+    }
+    return url
   } catch {
-    return url.split('?')[0]
+    return url
   }
 }
 
+let dbPromise: Promise<IDBDatabase> | null = null
+
 /**
- * Open or upgrade the IndexedDB database for wallpaper binary caching
+ * Open or upgrade the IndexedDB database for wallpaper binary caching (singleton connection)
  */
 function openDB(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (dbPromise) return dbPromise
+  dbPromise = new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
+      dbPromise = null
       reject(new Error('IndexedDB is not supported in this environment'))
       return
     }
@@ -79,9 +88,20 @@ function openDB(): Promise<IDBDatabase> {
       }
     }
 
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
+    request.onsuccess = () => {
+      const db = request.result
+      db.onversionchange = () => {
+        db.close()
+        dbPromise = null
+      }
+      resolve(db)
+    }
+    request.onerror = () => {
+      dbPromise = null
+      reject(request.error)
+    }
   })
+  return dbPromise
 }
 
 /**
@@ -194,49 +214,53 @@ export async function pruneOldestCacheEntries(limit: number = MAX_CACHED_IMAGES)
     const store = tx.objectStore(STORE_NAME)
 
     const countReq = store.count()
-    countReq.onsuccess = () => {
-      const totalCount = countReq.result
-      if (totalCount <= limit) {
-        return // Already within 30-image quota
-      }
+    await new Promise<void>((resolve) => {
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => resolve()
+      tx.onabort = () => resolve()
 
-      const numToDelete = totalCount - limit
-      let deleted = 0
-
-      // Use the timestamp index for zero-memory B-tree cursor deletion (oldest to newest)
-      if (store.indexNames.contains('timestamp')) {
-        const index = store.index('timestamp')
-        const cursorReq = index.openCursor() // Ascending: oldest entries first
-        cursorReq.onsuccess = () => {
-          const cursor = cursorReq.result
-          if (cursor && deleted < numToDelete) {
-            const key = cursor.primaryKey as string
-            memoryCache.delete(key)
-            const base = getBaseUrlKey(key)
-            if (base) memoryCache.delete(base)
-            cursor.delete()
-            deleted++
-            cursor.continue()
-          }
+      countReq.onsuccess = () => {
+        const totalCount = countReq.result
+        if (totalCount <= limit) {
+          return // Already within 30-image quota
         }
-      } else {
-        // Fallback if index not yet initialized
-        const getAllReq = store.getAll()
-        getAllReq.onsuccess = () => {
-          const entries = (getAllReq.result as CachedWallpaperEntry[]) || []
-          if (entries.length > limit) {
-            entries.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0))
-            const toDelete = entries.slice(0, entries.length - limit)
-            for (const item of toDelete) {
-              memoryCache.delete(item.url)
-              const base = getBaseUrlKey(item.url)
+
+        const numToDelete = totalCount - limit
+        let deleted = 0
+
+        if (store.indexNames.contains('timestamp')) {
+          const index = store.index('timestamp')
+          const cursorReq = index.openCursor()
+          cursorReq.onsuccess = () => {
+            const cursor = cursorReq.result
+            if (cursor && deleted < numToDelete) {
+              const key = cursor.primaryKey as string
+              memoryCache.delete(key)
+              const base = getBaseUrlKey(key)
               if (base) memoryCache.delete(base)
-              store.delete(item.url)
+              cursor.delete()
+              deleted++
+              cursor.continue()
+            }
+          }
+        } else {
+          const getAllReq = store.getAll()
+          getAllReq.onsuccess = () => {
+            const entries = (getAllReq.result as CachedWallpaperEntry[]) || []
+            if (entries.length > limit) {
+              entries.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0))
+              const toDelete = entries.slice(0, entries.length - limit)
+              for (const item of toDelete) {
+                memoryCache.delete(item.url)
+                const base = getBaseUrlKey(item.url)
+                if (base) memoryCache.delete(base)
+                store.delete(item.url)
+              }
             }
           }
         }
       }
-    }
+    })
   } catch (err) {
     console.warn('Prune cache failed:', err)
   }
@@ -387,9 +411,12 @@ export async function getOrFetchWallpaper(
       throw new Error(`HTTP error ${response.status} fetching wallpaper`)
     }
     const blob = await response.blob()
+    if (!blob.type.startsWith('image/') || blob.size === 0) {
+      throw new Error(`Invalid wallpaper MIME type: ${blob.type || 'unknown'}`)
+    }
     const dataUrl = await blobToDataUrl(blob)
 
-    // Save into 24-hour cache with metadata
+    // Save into cache with metadata
     await saveWallpaperToCache(targetUrl, dataUrl, metadata)
     return dataUrl
   } catch (err) {
@@ -416,8 +443,10 @@ export function preloadAndCachePresets(urls: string[]): void {
           const res = await fetch(url, { mode: 'cors' })
           if (res.ok) {
             const blob = await res.blob()
-            const dataUrl = await blobToDataUrl(blob)
-            await saveWallpaperToCache(url, dataUrl)
+            if (blob.type.startsWith('image/') && blob.size > 0) {
+              const dataUrl = await blobToDataUrl(blob)
+              await saveWallpaperToCache(url, dataUrl)
+            }
           }
         }
       } catch {
@@ -432,6 +461,8 @@ export function preloadAndCachePresets(urls: string[]): void {
  */
 export async function deleteCachedWallpaper(url: string): Promise<void> {
   memoryCache.delete(url)
+  const baseKey = getBaseUrlKey(url)
+  if (baseKey) memoryCache.delete(baseKey)
   try {
     const db = await openDB()
     const tx = db.transaction(STORE_NAME, 'readwrite')

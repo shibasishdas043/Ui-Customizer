@@ -130,7 +130,7 @@ export const QuickLinksManager: React.FC<QuickLinksManagerProps> = ({
               onChange={(e) => onToggleShow(e.target.checked)}
               className="sr-only peer"
             />
-            <div className="w-9 h-5 bg-black/10 dark:bg-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[var(--accent-color)]"></div>
+            <div data-accent-toggle="true" className="w-9 h-5 bg-black/10 dark:bg-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 peer-checked:bg-[var(--accent-btn-bg,var(--accent-color))]"></div>
           </label>
         </div>
 
@@ -142,7 +142,7 @@ export const QuickLinksManager: React.FC<QuickLinksManagerProps> = ({
               <button
                 type="button"
                 onClick={() => onToggleNewTab(false)}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer border-0 outline-none ${
+                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer border-0 outline-none ${
                   !openInNewTab
                     ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)] shadow-xs'
                     : 'text-[#524f49] dark:text-[#a8a49c] hover:text-[#141413] dark:hover:text-[#faf9f5] hover:bg-black/5 dark:hover:bg-white/[0.06] font-medium'
@@ -153,7 +153,7 @@ export const QuickLinksManager: React.FC<QuickLinksManagerProps> = ({
               <button
                 type="button"
                 onClick={() => onToggleNewTab(true)}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer border-0 outline-none ${
+                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer border-0 outline-none ${
                   openInNewTab
                     ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)] shadow-xs'
                     : 'text-[#524f49] dark:text-[#a8a49c] hover:text-[#141413] dark:hover:text-[#faf9f5] hover:bg-black/5 dark:hover:bg-white/[0.06] font-medium'
@@ -186,7 +186,7 @@ export const QuickLinksManager: React.FC<QuickLinksManagerProps> = ({
                     key={opt.id}
                     type="button"
                     onClick={() => onUpdateStyle(opt.id)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer border-0 outline-none ${
+                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer border-0 outline-none ${
                       styleMode === opt.id
                         ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)] shadow-xs'
                         : 'text-[#524f49] dark:text-[#a8a49c] hover:text-[#141413] dark:hover:text-[#faf9f5] hover:bg-black/5 dark:hover:bg-white/[0.06] font-medium'
@@ -222,7 +222,7 @@ export const QuickLinksManager: React.FC<QuickLinksManagerProps> = ({
                 onChange={(e) => onToggleBackground(e.target.checked)}
                 className="sr-only peer"
               />
-              <div className="w-9 h-5 bg-black/10 dark:bg-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[var(--accent-color)]"></div>
+              <div data-accent-toggle="true" className="w-9 h-5 bg-black/10 dark:bg-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 peer-checked:bg-[var(--accent-btn-bg,var(--accent-color))]"></div>
             </label>
           </div>
         )}
@@ -238,7 +238,7 @@ export const QuickLinksManager: React.FC<QuickLinksManagerProps> = ({
                     key={String(opt)}
                     type="button"
                     onClick={() => onUpdateCols(opt)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer border-0 outline-none ${
+                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer border-0 outline-none ${
                       cols === opt
                         ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)] shadow-xs'
                         : 'text-[#524f49] dark:text-[#a8a49c] hover:text-[#141413] dark:hover:text-[#faf9f5] hover:bg-black/5 dark:hover:bg-white/[0.06] font-medium'
@@ -272,7 +272,7 @@ export const QuickLinksManager: React.FC<QuickLinksManagerProps> = ({
                     key={opt.id}
                     type="button"
                     onClick={() => onUpdateSize(opt.id)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer border-0 outline-none ${
+                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer border-0 outline-none ${
                       size === opt.id
                         ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)] shadow-xs'
                         : 'text-[#524f49] dark:text-[#a8a49c] hover:text-[#141413] dark:hover:text-[#faf9f5] hover:bg-black/5 dark:hover:bg-white/[0.06] font-medium'
@@ -300,7 +300,7 @@ export const QuickLinksManager: React.FC<QuickLinksManagerProps> = ({
                 onChange={(e) => onToggleShowTitles(e.target.checked)}
                 className="sr-only peer"
               />
-              <div className="w-9 h-5 bg-black/10 dark:bg-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[var(--accent-color)]"></div>
+              <div data-accent-toggle="true" className="w-9 h-5 bg-black/10 dark:bg-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 peer-checked:bg-[var(--accent-btn-bg,var(--accent-color))]"></div>
             </label>
           </div>
         )}
@@ -336,7 +336,11 @@ export const QuickLinksManager: React.FC<QuickLinksManagerProps> = ({
                 src={preset.icon}
                 alt={preset.name}
                 className={`w-3.5 h-3.5 object-contain ${
-                  preset.name.toLowerCase().includes('github') ? 'invert dark:invert-0' : ''
+                  preset.name.toLowerCase().includes('github') ||
+                  preset.name.toLowerCase() === 'x' ||
+                  preset.name.toLowerCase().includes('twitter')
+                    ? 'dark:invert dark:brightness-200'
+                    : ''
                 }`}
               />
               <span>+{preset.name}</span>
@@ -367,7 +371,7 @@ export const QuickLinksManager: React.FC<QuickLinksManagerProps> = ({
             <button
               type="button"
               onClick={handleOpenAdd}
-              className="px-3 py-1.5 rounded-xl bg-[var(--accent-color)] hover:opacity-90 text-[var(--accent-contrast,#ffffff)] text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all border-0 outline-none shadow-none"
+              className="px-3 py-1.5 rounded-xl bg-[var(--accent-color)] hover:opacity-90 text-[var(--accent-contrast,#ffffff)] text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-[background-color,color,opacity,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] border-0 outline-none shadow-none"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add Link</span>
@@ -400,8 +404,12 @@ export const QuickLinksManager: React.FC<QuickLinksManagerProps> = ({
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -10 }}
-                  transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                  className="flex items-center justify-between p-3 rounded-2xl bg-white dark:bg-white/[0.03] hover:bg-[#fcfbf9] dark:hover:bg-white/[0.06] shadow-xs transition-colors group"
+                  transition={{
+                    layout: { type: 'spring', stiffness: 360, damping: 32 },
+                    opacity: { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
+                    y: { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
+                  }}
+                  className="flex items-center justify-between p-3 rounded-2xl bg-white dark:bg-white/[0.03] hover:bg-[#fcfbf9] dark:hover:bg-white/[0.06] shadow-xs transition-colors duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] group"
                 >
                   {/* Left: Thumbnail & Link Info */}
                   <div className="flex items-center gap-3 min-w-0">

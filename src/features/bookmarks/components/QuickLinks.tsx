@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import type { BookmarkItem, QuickLinksStyle } from '../types'
 import { BookmarkCard } from './BookmarkCard'
 import { migrateBookmarksToPermanentCache } from '../utils/faviconCacheHelper'
 import { GlassSurface } from '../../../shared/components/GlassSurface'
+import { getSafeHttpUrl } from '../../../shared'
 
 interface QuickLinksProps {
   links: BookmarkItem[]
@@ -29,32 +30,57 @@ export const QuickLinks: React.FC<QuickLinksProps> = ({
   showBackground = true,
 }) => {
   const [isAltPressed, setIsAltPressed] = useState(false)
+  const attemptedLinkIconsRef = useRef<Set<string>>(new Set())
+  const onUpdateLinksRef = useRef(onUpdateLinks)
 
-  // Background permanent favicon cache migrator
+  useEffect(() => {
+    onUpdateLinksRef.current = onUpdateLinks
+  }, [onUpdateLinks])
+
+  // Background permanent favicon cache migrator (once per link signature)
   useEffect(() => {
     if (!links || links.length === 0) return
+    const pending = links.filter((link) => {
+      const sig = `${link.id}|${link.url}|${link.icon || ''}|${link.iconType || ''}`
+      return !attemptedLinkIconsRef.current.has(sig)
+    })
+    if (pending.length === 0) return
+
+    pending.forEach((link) => {
+      attemptedLinkIconsRef.current.add(`${link.id}|${link.url}|${link.icon || ''}|${link.iconType || ''}`)
+    })
+
     let isMounted = true
 
     migrateBookmarksToPermanentCache(links).then((migrated) => {
       if (isMounted && migrated) {
-        onUpdateLinks(migrated)
+        onUpdateLinksRef.current(migrated)
       }
     })
 
     return () => {
       isMounted = false
     }
-  }, [links, onUpdateLinks])
+  }, [links])
 
   // Bonjourr Alt-key shortcut navigation (Hold Alt to reveal numbers, Alt+1..9 to open)
   useEffect(() => {
+    if (!visible) return
     const handleKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement
+      const target = e.target as HTMLElement | null
       if (
         target &&
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
           target.isContentEditable)
+      ) {
+        return
+      }
+      if (
+        document.querySelector('[data-modal-backdrop]') ||
+        document.querySelector('[role="dialog"]') ||
+        document.querySelector('.settings-modal')
       ) {
         return
       }
@@ -63,15 +89,17 @@ export const QuickLinks: React.FC<QuickLinksProps> = ({
         setIsAltPressed(true)
       }
 
-      if (e.altKey && !e.ctrlKey && !e.metaKey && e.code.startsWith('Digit')) {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.code?.startsWith('Digit')) {
         const digit = parseInt(e.code.replace('Digit', ''), 10)
         if (digit >= 1 && digit <= 9 && links[digit - 1]) {
           e.preventDefault()
           const targetLink = links[digit - 1]
+          const safeUrl = getSafeHttpUrl(targetLink.url)
+          if (!safeUrl) return
           if (openInNewTab) {
-            window.open(targetLink.url, '_blank', 'noopener,noreferrer')
+            window.open(safeUrl, '_blank', 'noopener,noreferrer')
           } else {
-            window.location.href = targetLink.url
+            window.location.href = safeUrl
           }
         }
       }
@@ -96,7 +124,7 @@ export const QuickLinks: React.FC<QuickLinksProps> = ({
       window.removeEventListener('keyup', handleKeyUp)
       window.removeEventListener('blur', handleBlur)
     }
-  }, [links, openInNewTab])
+  }, [visible, links, openInNewTab])
 
   if (!visible || links.length === 0) return null
 
@@ -143,7 +171,7 @@ export const QuickLinks: React.FC<QuickLinksProps> = ({
   )
 
   return (
-    <div className="w-full flex justify-center px-4 relative z-10 transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]">
+    <div className="w-full flex justify-center px-4 relative z-10 transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]">
       {styleMode === 'dock' ? (
         <GlassSurface
           width="auto"

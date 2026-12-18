@@ -62,14 +62,14 @@ export const GreetingDisplay: React.FC<GreetingDisplayProps> = ({
           {getIcon()}
           <span>
             {greetingText}
-            {userName ? (
+            {userName?.trim() ? (
               <>
                 ,{' '}
                 <span
                   className="font-semibold text-[var(--accent-color)]"
                   style={{ color: 'var(--accent-color)' }}
                 >
-                  {userName}
+                  {userName.trim()}
                 </span>
               </>
             ) : (

@@ -95,7 +95,10 @@ async function fetchFromEndpoint(url: string, signal?: AbortSignal): Promise<str
     if (!res.ok) return []
     const data = await res.json()
     return parseSuggestionPayload(data).slice(0, 8)
-  } catch {
+  } catch (err) {
+    if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+      throw err
+    }
     return []
   }
 }
@@ -120,15 +123,21 @@ export async function fetchSearchSuggestions(
   const primaryUrl = getSuggestionEndpoint(engineId, encoded)
 
   let results = await fetchFromEndpoint(primaryUrl, signal)
+  if (signal?.aborted) return []
 
+  let usedFallback = false
   // If primary engine didn't return suggestions and wasn't Google, attempt fallback to Google
   if (results.length === 0 && engineId.toLowerCase() !== 'google') {
     const googleUrl = getSuggestionEndpoint('google', encoded)
     results = await fetchFromEndpoint(googleUrl, signal)
+    if (signal?.aborted) return []
+    usedFallback = results.length > 0
   }
 
-  if (results.length > 0) {
+  if (results.length > 0 && !usedFallback) {
     saveToCache(cacheKey, results)
+  } else if (usedFallback) {
+    saveToCache(`google:${trimmed.toLowerCase()}`, results)
   }
 
   return results

@@ -183,7 +183,7 @@ export function getHistoryMatches(
         const scoreB = calculateBaseFrecency(b.timestamp, b.count)
         return scoreB - scoreA
       })
-      .slice(0, 6)
+      .slice(0, limit)
       .map((item) => ({
         id: item.id,
         type: 'history',

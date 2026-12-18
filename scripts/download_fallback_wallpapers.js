@@ -21,6 +21,9 @@ async function run() {
   for (const target of targets) {
     console.log(`Fetching ${target.category}...`)
     const res = await fetch(`https://services.bonjourr.fr/backgrounds/unsplash/images/search?query=${encodeURIComponent(target.query)}`)
+    if (!res.ok) {
+      throw new Error(`Failed to fetch ${target.category}: HTTP ${res.status}`)
+    }
     const data = await res.json()
     const photos = data['unsplash-images-search'] || []
 
@@ -28,13 +31,18 @@ async function run() {
 
     for (let i = 0; i < 2; i++) {
       const p = photos[i]
-      if (!p) continue
+      if (!p?.urls?.full) continue
       const filename = `${target.category}-${i + 1}.webp`
       const filepath = path.join(backgroundsDir, filename)
 
-      const webpUrl = `${p.urls.full}&fm=webp&q=75`
+      const parsedUrl = new URL(p.urls.full)
+      parsedUrl.searchParams.set('fm', 'webp')
+      parsedUrl.searchParams.set('q', '75')
       console.log(`Downloading ${filename} from ${p.name}...`)
-      const imgRes = await fetch(webpUrl)
+      const imgRes = await fetch(parsedUrl.toString())
+      if (!imgRes.ok) {
+        throw new Error(`Failed to download ${filename}: HTTP ${imgRes.status}`)
+      }
       const buffer = Buffer.from(await imgRes.arrayBuffer())
       fs.writeFileSync(filepath, buffer)
 
@@ -59,10 +67,14 @@ async function run() {
   const files = fs.readdirSync(backgroundsDir)
   let totalBytes = 0
   for (const f of files) {
-    totalBytes += fs.statSync(path.join(backgroundsDir, f)).size
+    const stat = fs.statSync(path.join(backgroundsDir, f))
+    if (stat.isFile()) totalBytes += stat.size
   }
   const totalMb = (totalBytes / (1024 * 1024)).toFixed(2)
-  console.log(`\n🎉 Total fallback backgrounds package size: ${totalMb} MB (Strictly under 3MB requirement)`)
+  if (totalBytes >= 3 * 1024 * 1024) {
+    throw new Error(`Fallback backgrounds package size (${totalMb} MB) exceeds 3 MB requirement`)
+  }
+  console.log(`\n🎉 Total fallback backgrounds package size: ${totalMb} MB (Under 3MB requirement)`)
 }
 
 run().catch((e) => {

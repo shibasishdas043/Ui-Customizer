@@ -1,25 +1,71 @@
 import React from 'react'
 import { Check, Sun, Moon, Laptop } from 'lucide-react'
 import type { CustomizerSettings, AccentColor, FontFamily, ThemeMode } from '../../types'
+import { useThemeIsDark } from '../../../../shared'
 
 interface ThemeTabProps {
   settings: CustomizerSettings
   onUpdate: (updater: Partial<CustomizerSettings>) => void
 }
 
-const ACCENT_COLORS: { id: AccentColor; name: string; hex: string; isLight?: boolean }[] = [
-  { id: 'ocean', name: 'Deep Ocean Blue', hex: '#0081a7' },
-  { id: 'cyan', name: 'Turquoise Cyan', hex: '#00afb9' },
-  { id: 'cream', name: 'Warm Cream', hex: '#fdfcdc', isLight: true },
-  { id: 'peach', name: 'Soft Peach', hex: '#fed9b7', isLight: true },
-  { id: 'coral', name: 'Coral Rose', hex: '#f07167' },
+const ACCENT_COLORS: {
+  id: AccentColor
+  name: string
+  hex: string
+  checkColor: string
+  lightRing: string
+  activeRingDark: string
+  activeRingLight: string
+}[] = [
+  {
+    id: 'ocean',
+    name: 'Deep Ocean Blue',
+    hex: '#0081a7',
+    checkColor: '#ffffff',
+    lightRing: 'rgba(0, 68, 90, 0.28)',
+    activeRingDark: '#38b6d9',
+    activeRingLight: '#006785',
+  },
+  {
+    id: 'cyan',
+    name: 'Turquoise Cyan',
+    hex: '#00afb9',
+    checkColor: '#082326',
+    lightRing: 'rgba(0, 92, 98, 0.3)',
+    activeRingDark: '#22d3dc',
+    activeRingLight: '#00757c',
+  },
+  {
+    id: 'cream',
+    name: 'Warm Cream',
+    hex: '#fdfcdc',
+    checkColor: '#1f1d14',
+    lightRing: 'rgba(111, 101, 33, 0.45)',
+    activeRingDark: '#fdfcdc',
+    activeRingLight: '#6f6521',
+  },
+  {
+    id: 'peach',
+    name: 'Soft Peach',
+    hex: '#fed9b7',
+    checkColor: '#24180f',
+    lightRing: 'rgba(143, 82, 34, 0.4)',
+    activeRingDark: '#fed9b7',
+    activeRingLight: '#8f5222',
+  },
+  {
+    id: 'coral',
+    name: 'Coral Rose',
+    hex: '#f07167',
+    checkColor: '#230f0e',
+    lightRing: 'rgba(145, 42, 34, 0.32)',
+    activeRingDark: '#ff8c83',
+    activeRingLight: '#b23b32',
+  },
 ]
 
 export const ThemeTab: React.FC<ThemeTabProps> = ({ settings, onUpdate }) => {
-  const isDark =
-    settings.themeMode === 'system'
-      ? typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches
-      : settings.themeMode === 'dark'
+  const isDark = useThemeIsDark()
 
   return (
     <div className="space-y-6">
@@ -44,7 +90,7 @@ export const ThemeTab: React.FC<ThemeTabProps> = ({ settings, onUpdate }) => {
                   key={t.id}
                   type="button"
                   onClick={() => onUpdate({ themeMode: t.id })}
-                  className={`h-11 rounded-2xl flex items-center justify-center gap-2 text-xs font-semibold transition-all cursor-pointer border-0 outline-none ${
+                  className={`h-11 rounded-2xl flex items-center justify-center gap-2 text-xs font-semibold transition-[background-color,color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer border-0 outline-none ${
                     isSelected
                       ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)]'
                       : isDark
@@ -72,7 +118,7 @@ export const ThemeTab: React.FC<ThemeTabProps> = ({ settings, onUpdate }) => {
             value={settings.userName}
             onChange={(e) => onUpdate({ userName: e.target.value })}
             placeholder="e.g. Alex"
-            className={`h-11 w-full px-4 rounded-2xl text-sm font-medium transition-all outline-none border-0 shadow-xs ${
+            className={`h-11 w-full px-4 rounded-2xl text-sm font-medium transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] outline-none border-0 shadow-xs ${
               isDark
                 ? 'bg-[#141311] focus:bg-[#1c1a17] text-[#faf9f5] placeholder:text-[#8e8b82]'
                 : 'bg-[#ffffff] focus:bg-[#ffffff] text-[#141413] placeholder:text-[#524f49]'
@@ -107,20 +153,30 @@ export const ThemeTab: React.FC<ThemeTabProps> = ({ settings, onUpdate }) => {
             return (
               <button
                 key={color.id}
+                type="button"
+                data-accent-swatch="true"
+                aria-pressed={isSelected}
+                aria-label={color.name}
                 onClick={() => onUpdate({ accentColor: color.id })}
-                style={{ backgroundColor: color.hex }}
-                className={`w-9 h-9 rounded-full flex items-center justify-center transition-all cursor-pointer border-0 outline-none ${
+                style={
+                  {
+                    backgroundColor: color.hex,
+                    '--swatch-ring': isDark ? 'rgba(255, 255, 255, 0.16)' : color.lightRing,
+                    '--swatch-offset': isDark ? '#22201d' : '#ffffff',
+                    '--swatch-active-ring': isDark ? color.activeRingDark : color.activeRingLight,
+                  } as React.CSSProperties
+                }
+                className={`w-9 h-9 rounded-full flex items-center justify-center cursor-pointer border-0 outline-none active:scale-95 ${
                   isSelected
-                    ? 'scale-110 ring-2 ring-black/30 dark:ring-white/40'
-                    : 'opacity-85 hover:opacity-100 hover:scale-105'
+                    ? 'scale-110'
+                    : 'opacity-90 hover:opacity-100 hover:scale-105'
                 }`}
                 title={`${color.name} (${color.hex})`}
               >
                 {isSelected && (
                   <Check
-                    className={`w-4 h-4 stroke-[2.5] ${
-                      color.isLight ? 'text-slate-950' : 'text-white'
-                    }`}
+                    className="w-4 h-4 stroke-[2.75]"
+                    style={{ color: color.checkColor }}
                   />
                 )}
               </button>
@@ -152,7 +208,7 @@ export const ThemeTab: React.FC<ThemeTabProps> = ({ settings, onUpdate }) => {
                 key={f.id}
                 type="button"
                 onClick={() => onUpdate({ fontFamily: f.id as FontFamily })}
-                className={`h-[74px] rounded-2xl flex flex-col items-center justify-center p-2.5 transition-all cursor-pointer text-center border-0 outline-none ${
+                className={`h-[74px] rounded-2xl flex flex-col items-center justify-center p-2.5 transition-[background-color,color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer text-center border-0 outline-none ${
                   isSelected
                     ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)] font-semibold scale-[1.02]'
                     : isDark
@@ -161,7 +217,7 @@ export const ThemeTab: React.FC<ThemeTabProps> = ({ settings, onUpdate }) => {
                 }`}
               >
                 <div
-                  className={`leading-tight ${
+                  className={`leading-tight transition-colors duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
                     f.id === 'caveat'
                       ? 'text-[20px] font-bold font-caveat -mt-1 mb-0.5'
                       : f.id === 'stalemate'
@@ -182,7 +238,7 @@ export const ThemeTab: React.FC<ThemeTabProps> = ({ settings, onUpdate }) => {
                   {f.name}
                 </div>
                 <div
-                  className={`text-[10px] mt-0.5 tracking-tight ${
+                  className={`text-[10px] mt-0.5 tracking-tight transition-[color,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
                     isSelected
                       ? 'opacity-90 font-medium'
                       : isDark

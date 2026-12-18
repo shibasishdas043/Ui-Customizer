@@ -3,6 +3,7 @@ export type GeolocationMode = 'approximate' | 'precise' | 'off'
 export interface WeatherData {
   city: string
   temperature: number
+  unit?: 'celsius' | 'fahrenheit'
   weatherCode: number
   weatherDescription: string
   windSpeed: number

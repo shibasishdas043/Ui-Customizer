@@ -254,7 +254,7 @@ assert('Navbar supports dynamic slot arrangement based on isAnalogClock',
 )
 
 assert('App.tsx renders Clock with layout="top-left" when digital clock is active', appTsx.includes('layout="top-left"'))
-assert('App.tsx renders floating settings button at bottom right when digital clock is active', appTsx.includes('!settings.clockAnalog') && appTsx.includes('fixed bottom-'))
+assert('App.tsx renders floating settings button at bottom right in all modes', appTsx.includes('Always present in all modes') && appTsx.includes('fixed bottom-'))
 assert('App.tsx renders Clock in center hero only when analog mode is active', appTsx.includes('settings.clockAnalog &&') && appTsx.includes('layout="center"'))
 
 console.log('\n====================================================')

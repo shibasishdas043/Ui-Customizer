@@ -155,9 +155,18 @@ export const EngineSelectorDropdown: React.FC<EngineSelectorDropdownProps> = ({
     <motion.div
       ref={dropdownRef}
       initial={{ opacity: 0, y: -8, scale: 0.96 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, y: -6, scale: 0.97 }}
-      transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+      animate={{
+        opacity: 1,
+        y: 0,
+        scale: 1,
+        transition: { duration: 0.24, ease: [0.16, 1, 0.3, 1] },
+      }}
+      exit={{
+        opacity: 0,
+        y: -6,
+        scale: 0.97,
+        transition: { duration: 0.16, ease: [0.4, 0, 1, 1] },
+      }}
       className="absolute left-3.5 sm:left-4 top-full mt-2 w-64 max-w-[calc(100vw-2rem)] z-50 pointer-events-auto select-none origin-top-left"
     >
       <GlassSurface
@@ -202,7 +211,7 @@ export const EngineSelectorDropdown: React.FC<EngineSelectorDropdownProps> = ({
                 aria-label={engine.name}
                 title={engine.name}
                 onClick={() => onSelect(engine.id)}
-                className={`w-full flex items-center justify-between px-3 py-2 text-xs text-left transition-all duration-150 cursor-pointer rounded-xl border-0 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)] ${
+                className={`w-full flex items-center justify-between px-3 py-2 text-xs text-left transition-[background-color,color,box-shadow] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer rounded-xl border-0 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)] ${
                   isSelected
                     ? 'bg-black/15 dark:bg-white/18 text-black dark:text-white font-bold shadow-xs'
                     : 'text-neutral-900 dark:text-white/85 font-medium hover:bg-black/8 dark:hover:bg-white/10 hover:text-black dark:hover:text-white focus-visible:bg-black/8 dark:focus-visible:bg-white/10'

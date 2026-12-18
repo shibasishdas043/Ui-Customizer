@@ -11,10 +11,32 @@ const ONE_DAY_MS = 24 * 60 * 60 * 1000 // 24 hours in milliseconds
 export function getLastCheckTime(): number {
   try {
     const val = localStorage.getItem(STORAGE_KEY_LAST_CHECK)
-    return val ? Number.parseInt(val, 10) : 0
+    if (!val) return 0
+    const parsed = Number.parseInt(val, 10)
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0
   } catch {
     return 0
   }
+}
+
+export async function getLastCheckTimeAsync(): Promise<number> {
+  if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+    try {
+      const fromChrome = await new Promise<number>((resolve) => {
+        chrome.storage.local.get([STORAGE_KEY_LAST_CHECK], (res: Record<string, unknown> | undefined) => {
+          if (chrome.runtime?.lastError || !res) {
+            resolve(0)
+            return
+          }
+          const raw = res[STORAGE_KEY_LAST_CHECK]
+          const parsed = typeof raw === 'number' ? raw : Number.parseInt(String(raw ?? ''), 10)
+          resolve(Number.isFinite(parsed) && parsed > 0 ? parsed : 0)
+        })
+      })
+      if (fromChrome > 0) return fromChrome
+    } catch {}
+  }
+  return getLastCheckTime()
 }
 
 /**
@@ -24,7 +46,11 @@ export function setLastCheckTime(time: number = Date.now()): void {
   try {
     localStorage.setItem(STORAGE_KEY_LAST_CHECK, time.toString())
     if (typeof chrome !== 'undefined' && chrome.storage?.local) {
-      chrome.storage.local.set({ [STORAGE_KEY_LAST_CHECK]: time })
+      chrome.storage.local.set({ [STORAGE_KEY_LAST_CHECK]: time }, () => {
+        if (chrome.runtime?.lastError) {
+          // Ignore write errors
+        }
+      })
     }
   } catch {}
 }
@@ -39,7 +65,7 @@ export function shouldCheckForUpdate(force = false): boolean {
 }
 
 export interface CheckUpdateResult {
-  status: 'update_available' | 'no_update' | 'throttled' | 'error'
+  status: 'update_available' | 'no_update' | 'throttled' | 'unsupported' | 'error'
   version?: string
   error?: string
 }
@@ -50,12 +76,16 @@ export interface CheckUpdateResult {
  */
 export async function requestChromeUpdateCheck(): Promise<CheckUpdateResult> {
   if (!isExtensionRuntime() || typeof chrome === 'undefined' || !chrome.runtime?.requestUpdateCheck) {
-    return { status: 'no_update' }
+    return { status: 'unsupported' }
   }
 
   return new Promise((resolve) => {
     try {
       chrome.runtime.requestUpdateCheck((status: string, details?: { version?: string }) => {
+        if (chrome.runtime?.lastError) {
+          resolve({ status: 'error', error: chrome.runtime.lastError.message || 'Update check failed' })
+          return
+        }
         if (status === 'update_available') {
           resolve({ status: 'update_available', version: details?.version })
         } else if (status === 'throttled') {

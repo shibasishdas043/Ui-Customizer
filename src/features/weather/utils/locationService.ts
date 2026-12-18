@@ -205,7 +205,24 @@ export async function getApproximateLocation(
  * High-accuracy GPS geolocation via browser navigator API.
  * Uses BigDataCloud reverse geocoding to resolve the real city name.
  */
-export async function getPreciseLocation(): Promise<ResolvedLocation> {
+export async function getPreciseLocation(forceRefresh = false): Promise<ResolvedLocation> {
+  if (!forceRefresh) {
+    try {
+      const raw = localStorage.getItem(LOCATION_CACHE_KEY)
+      if (raw) {
+        const envelope = JSON.parse(raw) as CachedLocationEnvelope
+        if (
+          envelope &&
+          envelope.location &&
+          envelope.location.source === 'gps' &&
+          Date.now() - envelope.timestamp < LOCATION_CACHE_TTL_MS
+        ) {
+          return { ...envelope.location, source: 'cache' }
+        }
+      }
+    } catch {}
+  }
+
   if (typeof navigator !== 'undefined' && navigator.geolocation) {
     try {
       const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
@@ -238,7 +255,7 @@ export async function getPreciseLocation(): Promise<ResolvedLocation> {
     }
   }
 
-  return getApproximateLocation()
+  return getApproximateLocation(forceRefresh)
 }
 
 /**
@@ -335,7 +352,7 @@ export async function resolveLocation(
   }
 
   if (mode === 'precise') {
-    return getPreciseLocation()
+    return getPreciseLocation(forceRefresh)
   }
 
   return getApproximateLocation(forceRefresh)

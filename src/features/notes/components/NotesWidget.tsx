@@ -16,14 +16,15 @@ export const NotesWidget: React.FC<NotesWidgetProps> = ({ config, onUpdateConten
 
   return (
     <div className="fixed bottom-6 right-6 z-40 select-none">
-      <AnimatePresence>
+      <AnimatePresence mode="wait">
         {isOpen ? (
           <motion.div
+            key="notes-panel"
             initial={{ opacity: 0, y: 16, scale: 0.92 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 16, scale: 0.92 }}
             transition={{ type: 'spring', damping: 26, stiffness: 280 }}
-            className={`glass-panel rounded-2xl flex flex-col shadow-2xl overflow-hidden transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+            className={`glass-panel rounded-2xl flex flex-col shadow-2xl overflow-hidden transition-[width,height] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
               isExpanded ? 'w-96 sm:w-[480px] h-96' : 'w-80 h-72'
             }`}
           >
@@ -62,6 +63,7 @@ export const NotesWidget: React.FC<NotesWidgetProps> = ({ config, onUpdateConten
           </motion.div>
         ) : (
           <motion.button
+            key="notes-trigger"
             whileHover={{ scale: 1.08, y: -2 }}
             whileTap={{ scale: 0.95 }}
             onClick={() => setIsOpen(true)}

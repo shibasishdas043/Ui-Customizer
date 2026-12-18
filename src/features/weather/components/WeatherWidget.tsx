@@ -29,13 +29,21 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({ config, inline = f
 
   const getWeatherIcon = (code: number) => {
     if (code === 0) return <Sun className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-amber-300 drop-shadow-[0_1px_2px_rgba(0,0,0,0.4)]" />
-    if (code <= 3) return <Cloud className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-slate-200 drop-shadow-[0_1px_2px_rgba(0,0,0,0.4)]" />
-    if (code >= 51 && code <= 67) return <CloudRain className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-cyan-300 drop-shadow-[0_1px_2px_rgba(0,0,0,0.4)]" />
-    if (code >= 71 && code <= 77) return <CloudSnow className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-blue-200 drop-shadow-[0_1px_2px_rgba(0,0,0,0.4)]" />
+    if (code <= 3 || (code >= 45 && code <= 48)) return <Cloud className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-slate-200 drop-shadow-[0_1px_2px_rgba(0,0,0,0.4)]" />
+    if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return <CloudRain className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-cyan-300 drop-shadow-[0_1px_2px_rgba(0,0,0,0.4)]" />
+    if ((code >= 71 && code <= 77) || code === 85 || code === 86) return <CloudSnow className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-blue-200 drop-shadow-[0_1px_2px_rgba(0,0,0,0.4)]" />
     if (code >= 95) return <CloudLightning className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-purple-300 drop-shadow-[0_1px_2px_rgba(0,0,0,0.4)]" />
     return <Sun className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-amber-300 drop-shadow-[0_1px_2px_rgba(0,0,0,0.4)]" />
   }
 
+  const displayedUnit = weather.unit ?? config.tempUnit
+  let displayedTemp = weather.temperature
+  if (displayedUnit !== config.tempUnit) {
+    displayedTemp =
+      config.tempUnit === 'fahrenheit'
+        ? Math.round((weather.temperature * 9) / 5 + 32)
+        : Math.round(((weather.temperature - 32) * 5) / 9)
+  }
   const unitSymbol = config.tempUnit === 'fahrenheit' ? '°F' : '°C'
 
   const content = (
@@ -55,7 +63,7 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({ config, inline = f
           style={{ fontSize: 'var(--weather-text-temp, 1.05rem)' }}
           className="font-semibold text-white tracking-tight leading-none"
         >
-          {weather.temperature}
+          {displayedTemp}
           <span className="text-[var(--accent-color,#ee9b00)] ml-0.5">{unitSymbol}</span>
         </span>
       </div>

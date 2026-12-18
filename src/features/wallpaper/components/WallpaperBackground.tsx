@@ -143,11 +143,25 @@ export const WallpaperBackground: React.FC<WallpaperBackgroundProps> = ({ config
   })
 
   const [activePhotoMetadata, setActivePhotoMetadata] = useState<UnsplashPhoto>(initialPhoto)
-  const activeUrlRef = useRef<string>(initialUrl)
+  const activeUrlRef = useRef<string>(provider === 'solid_color' ? '' : initialUrl)
+  const activeImageSrcRef = useRef<string>(activeImageSrc)
   const configRef = useRef(config)
   useEffect(() => {
     configRef.current = config
   })
+  useEffect(() => {
+    activeImageSrcRef.current = activeImageSrc
+  }, [activeImageSrc])
+
+  // Keep parent settings photo metadata synchronized in 'tabs' mode after mount
+  useEffect(() => {
+    if (provider === 'solid_color' || provider === 'local_file' || provider === 'custom_url') return
+    if (config.changeFrequency === 'tabs' && initialPhoto.url && initialPhoto.url !== config.currentPhoto?.url) {
+      configRef.current.onUpdatePhoto?.(initialPhoto, Date.now())
+    }
+  // Run strictly once on initial mount
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
 
   // Proactively pre-warm preload buffer in background whenever changeOnReload is enabled
@@ -183,7 +197,10 @@ export const WallpaperBackground: React.FC<WallpaperBackgroundProps> = ({ config
 
   // Decode image and unblock UI in lockstep with wallpaper rendering (Bonjourr blackout architecture)
   useEffect(() => {
-    if (provider === 'solid_color') return
+    if (provider === 'solid_color') {
+      activeUrlRef.current = ''
+      return
+    }
 
     let isCancelled = false
 
@@ -204,8 +221,11 @@ export const WallpaperBackground: React.FC<WallpaperBackgroundProps> = ({ config
     const onDecodeError = () => {
       if (!isCancelled) {
         console.warn('Wallpaper failed to decode, engaging resilient fallback:', activeImageSrc)
-        const fallback = DEFAULT_COLLECTIONS.nature.fallbackPhotos[0].url
-        setActiveImageSrc((prev) => (prev !== fallback ? fallback : prev))
+        const fallbackPhoto = DEFAULT_COLLECTIONS.nature.fallbackPhotos[0]
+        activeUrlRef.current = fallbackPhoto.url
+        setActivePhotoMetadata(fallbackPhoto)
+        setCanonicalPhotoKey(fallbackPhoto.id || fallbackPhoto.url)
+        setActiveImageSrc((prev) => (prev !== fallbackPhoto.url ? fallbackPhoto.url : prev))
         configRef.current.onWallpaperReady?.(true)
       }
     }
@@ -224,7 +244,10 @@ export const WallpaperBackground: React.FC<WallpaperBackgroundProps> = ({ config
 
   // Resolve target image URL considering Provider and Change Frequency
   useEffect(() => {
-    if (provider === 'solid_color') return
+    if (provider === 'solid_color') {
+      activeUrlRef.current = ''
+      return
+    }
 
     const currentId = ++loadRequestId.current
     let isCancelled = false
@@ -397,7 +420,7 @@ export const WallpaperBackground: React.FC<WallpaperBackgroundProps> = ({ config
               forceRefresh: true,
             })
             if (isCancelled || currentId !== loadRequestId.current) return
-            const finalSrc = await getOrFetchWallpaper(freshPhoto.url)
+            const finalSrc = await getOrFetchWallpaper(freshPhoto.url, freshPhoto)
             if (isCancelled || currentId !== loadRequestId.current) return
 
             try {
@@ -430,7 +453,7 @@ export const WallpaperBackground: React.FC<WallpaperBackgroundProps> = ({ config
           const externalPhoto = configRef.current.currentPhoto || configRef.current.currentUnsplashPhoto
           if (externalPhoto?.url && externalPhoto.url !== activeUrlRef.current) {
             try {
-              const finalSrc = await getOrFetchWallpaper(externalPhoto.url)
+              const finalSrc = await getOrFetchWallpaper(externalPhoto.url, externalPhoto)
               if (isCancelled || currentId !== loadRequestId.current) return
 
               activeUrlRef.current = externalPhoto.url
@@ -472,6 +495,7 @@ export const WallpaperBackground: React.FC<WallpaperBackgroundProps> = ({ config
               setActivePhotoMetadata(freshPhoto)
               setCanonicalPhotoKey(freshPhoto.id || freshPhoto.url)
               setActiveImageSrc(finalSrc)
+              configRef.current.onUpdatePhoto?.(freshPhoto, Date.now())
             })
             .catch(() => {})
         } else {
@@ -499,7 +523,7 @@ export const WallpaperBackground: React.FC<WallpaperBackgroundProps> = ({ config
         const externalPhoto = configRef.current.currentPhoto || configRef.current.currentUnsplashPhoto
         if (externalPhoto?.url && externalPhoto.url !== activeUrlRef.current) {
           try {
-            const finalSrc = await getOrFetchWallpaper(externalPhoto.url)
+            const finalSrc = await getOrFetchWallpaper(externalPhoto.url, externalPhoto)
             if (isCancelled || currentId !== loadRequestId.current) return
 
             activeUrlRef.current = externalPhoto.url
@@ -561,42 +585,48 @@ export const WallpaperBackground: React.FC<WallpaperBackgroundProps> = ({ config
         })
 
         if (isCancelled || currentId !== loadRequestId.current) return
-        if (nextPhoto.url === activeUrlRef.current) return
+        if (nextPhoto.url === activeUrlRef.current && activeImageSrcRef.current) {
+          configRef.current.onUpdatePhoto?.(nextPhoto, Date.now())
+          return
+        }
 
-        const finalSrc = await getOrFetchWallpaper(nextPhoto.url)
+        const finalSrc = await getOrFetchWallpaper(nextPhoto.url, nextPhoto)
         if (isCancelled || currentId !== loadRequestId.current) return
 
+        let resolvedPhoto = nextPhoto
+        let resolvedSrc = finalSrc
         const img = new Image()
         img.src = finalSrc
         try {
           if (typeof img.decode === 'function') {
             await img.decode()
           } else {
-            await new Promise<void>((res) => {
+            await new Promise<void>((res, rej) => {
               img.onload = () => res()
-              img.onerror = () => res()
+              img.onerror = () => rej(new Error('image load failed'))
             })
           }
         } catch {
-          // Graceful fallback to default asset if decode fails
           console.warn('Decoded image check failed, falling back to bundled photo')
+          resolvedPhoto = DEFAULT_COLLECTIONS.nature.fallbackPhotos[0]
+          resolvedSrc = resolvedPhoto.url
         }
 
         if (isCancelled || currentId !== loadRequestId.current) return
 
-        activeUrlRef.current = nextPhoto.url
-        setActivePhotoMetadata(nextPhoto)
-        setCanonicalPhotoKey(nextPhoto.id || nextPhoto.url)
-        setActiveImageSrc(finalSrc)
+        activeUrlRef.current = resolvedPhoto.url
+        setActivePhotoMetadata(resolvedPhoto)
+        setCanonicalPhotoKey(resolvedPhoto.id || resolvedPhoto.url)
+        setActiveImageSrc(resolvedSrc)
 
         if (configRef.current.onUpdatePhoto) {
-          configRef.current.onUpdatePhoto(nextPhoto, Date.now())
+          configRef.current.onUpdatePhoto(resolvedPhoto, Date.now())
         } else if (configRef.current.onUpdateUnsplashPhoto) {
-          configRef.current.onUpdateUnsplashPhoto(nextPhoto, Date.now())
+          configRef.current.onUpdateUnsplashPhoto(resolvedPhoto, Date.now())
         }
 
         if (config.changeOnReload) {
-          replenishPreloadBufferInBackground(provider, targetOptions, nextPhoto.url)
+          replenishPreloadBufferInBackground(provider, targetOptions, resolvedPhoto.url)
         }
       } catch (err) {
         console.warn('Failed to switch wallpaper:', err)
@@ -636,6 +666,17 @@ export const WallpaperBackground: React.FC<WallpaperBackgroundProps> = ({ config
         className="fixed inset-0 z-0 select-none pointer-events-none transition-colors duration-700"
         style={{ backgroundColor: config.solidColor || '#000000' }}
       >
+        {config.wallpaperTexture && config.wallpaperTexture !== 'none' && (
+          <div
+            className="absolute inset-0 pointer-events-none z-[1]"
+            style={{
+              backgroundImage: `url("/patterns/${config.wallpaperTexture === 'grain' ? 'grain.png' : `${config.wallpaperTexture}.svg`}")`,
+              backgroundRepeat: 'repeat',
+              opacity: (config.wallpaperTextureOpacity ?? 15) / 100,
+              mixBlendMode: 'overlay',
+            }}
+          />
+        )}
         <div className="absolute inset-0 bg-radial from-transparent via-black/25 to-black/70 pointer-events-none" />
       </div>
     )
@@ -644,6 +685,7 @@ export const WallpaperBackground: React.FC<WallpaperBackgroundProps> = ({ config
   const displayPhoto = activePhotoMetadata || config.currentPhoto || config.currentUnsplashPhoto
 
   const zoom = (config.wallpaperZoom ?? 100) / 100
+  const isZoomedOutCover = zoom < 1 && (!config.wallpaperFit || config.wallpaperFit === 'cover')
   const posX = config.wallpaperOffsetX !== undefined ? config.wallpaperOffsetX : 50
   const posY =
     config.wallpaperOffsetY !== undefined
@@ -656,19 +698,28 @@ export const WallpaperBackground: React.FC<WallpaperBackgroundProps> = ({ config
 
   const bgPosition = `${posX}% ${posY}%`
 
-  // Combined single scale transform to avoid matrix calculation redundancies on GPU
-  const combinedScale = zoom * (config.backgroundBlur > 0 ? 1.04 : 1)
+  // When zooming out (<100%) on cover, switch to contain so tall portraits stay uncropped without hard black bars
+  const effectiveZoomScale = isZoomedOutCover ? 1 : zoom
+  const combinedScale = effectiveZoomScale * (config.backgroundBlur > 0 ? 1.04 : 1)
   const mainTransform = combinedScale !== 1 ? `scale(${combinedScale})` : 'none'
 
-  // Canvas container:
-  // Fills the browser viewport naturally (matching Bonjourr and Rea architecture)
-  // so that the wallpaper is centered on the user's visible display, preventing negative top offsets that crop the bottom.
-  const canvasStyle: React.CSSProperties = {
-    position: 'absolute',
-    inset: 0,
-    width: '100%',
-    height: '100%',
-  }
+  // Canvas container respects wallpaperBase ('window' fills viewport, 'screen' sizes to physical monitor)
+  const isScreenBase = config.wallpaperBase === 'screen' && typeof window !== 'undefined'
+  const canvasStyle: React.CSSProperties = isScreenBase
+    ? {
+        position: 'fixed',
+        top: 0,
+        left: '50%',
+        transform: 'translateX(-50%)',
+        width: `max(100vw, ${window.screen.width}px)`,
+        height: `max(100vh, ${window.screen.height}px)`,
+      }
+    : {
+        position: 'absolute',
+        inset: 0,
+        width: '100%',
+        height: '100%',
+      }
 
   return (
     <>
@@ -684,8 +735,8 @@ export const WallpaperBackground: React.FC<WallpaperBackgroundProps> = ({ config
               transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
               className="absolute inset-0"
             >
-              {/* Subtle ambient backdrop for contain mode */}
-              {config.wallpaperFit === 'contain' && (
+              {/* Subtle ambient backdrop for contain mode or zoomed-out cover */}
+              {(config.wallpaperFit === 'contain' || isZoomedOutCover) && (
                 <div
                   className="absolute inset-0 bg-cover bg-center pointer-events-none opacity-30"
                   style={{
@@ -704,7 +755,7 @@ export const WallpaperBackground: React.FC<WallpaperBackgroundProps> = ({ config
                   style={{
                     backgroundImage: `url("${activeImageSrc}")`,
                     backgroundSize:
-                      config.wallpaperFit === 'contain'
+                      config.wallpaperFit === 'contain' || isZoomedOutCover
                         ? 'contain'
                         : config.wallpaperFit === 'stretch'
                         ? '100% 100%'
@@ -778,7 +829,7 @@ export const WallpaperBackground: React.FC<WallpaperBackgroundProps> = ({ config
             target="_blank"
             rel="noopener noreferrer"
             title={displayPhoto.author}
-            className="flex items-center gap-1.5 text-xs text-white/40 hover:text-white opacity-40 hover:opacity-100 transition-all duration-300 cursor-pointer select-none group drop-shadow-sm hover:drop-shadow-md py-1 max-w-[85vw] sm:max-w-md md:max-w-lg"
+            className="flex items-center gap-1.5 text-xs text-white/40 hover:text-white opacity-40 hover:opacity-100 transition-[color,opacity,filter] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer select-none group drop-shadow-sm hover:drop-shadow-md py-1 max-w-[85vw] sm:max-w-md md:max-w-lg"
           >
             <span className="truncate">
               {provider === 'wallhaven' ? (

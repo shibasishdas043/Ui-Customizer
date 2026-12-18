@@ -1,32 +1,72 @@
 import { useEffect, useState } from 'react'
 import type { BrowserBehaviorConfig } from '../types'
+import { normalizeSafeHttpUrl } from '../../../shared'
 
-export function useBrowserBehavior(config: BrowserBehaviorConfig) {
+declare const chrome: any
+
+const BROWSER_SESSION_KEY = 'aura_browser_session_started_v1'
+
+interface BrowserBehaviorOptions {
+  paused?: boolean
+  isLoaded?: boolean
+}
+
+export function useBrowserBehavior(
+  config: BrowserBehaviorConfig,
+  options: BrowserBehaviorOptions = {},
+) {
+  const { paused = false, isLoaded = true } = options
   const { newTabMode, newTabRedirectUrl, redirectCountdown = 0, startupMode, startupUrl } = config
   const [isCancelled, setIsCancelled] = useState(false)
   const [redirectingTo, setRedirectingTo] = useState<string | null>(null)
   const [countdown, setCountdown] = useState<number>(redirectCountdown)
 
-  // 1. Check for browser startup session override on session initialization
+  // 1. Check for browser startup override once per browser session (chrome.storage.session when available)
   useEffect(() => {
-    const isFirstTabInSession = !sessionStorage.getItem('aura_session_active')
-    sessionStorage.setItem('aura_session_active', 'true')
+    if (!isLoaded || paused) return
+    if (startupMode !== 'custom_url' || !startupUrl.trim()) return
 
-    if (isFirstTabInSession && startupMode === 'custom_url' && startupUrl.trim()) {
-      let target = startupUrl.trim()
-      if (!/^https?:\/\//i.test(target)) target = `https://${target}`
-      window.location.replace(target)
+    const safeTarget = normalizeSafeHttpUrl(startupUrl.trim())
+    if (!safeTarget) return
+
+    if (typeof chrome !== 'undefined' && chrome?.storage?.session) {
+      let cancelled = false
+      chrome.storage.session.get([BROWSER_SESSION_KEY], (res: Record<string, unknown> | undefined) => {
+        if (cancelled || chrome.runtime?.lastError) return
+        if (!res || !res[BROWSER_SESSION_KEY]) {
+          chrome.storage.session.set({ [BROWSER_SESSION_KEY]: true }, () => {
+            if (!cancelled && !chrome.runtime?.lastError) {
+              window.location.replace(safeTarget)
+            }
+          })
+        }
+      })
+      return () => {
+        cancelled = true
+      }
     }
-  }, [startupMode, startupUrl])
 
-  // 2. Check for New Tab redirect
+    try {
+      const isFirstTabInSession = !sessionStorage.getItem('aura_session_active')
+      sessionStorage.setItem('aura_session_active', 'true')
+      if (isFirstTabInSession) {
+        window.location.replace(safeTarget)
+      }
+    } catch {}
+  }, [isLoaded, paused, startupMode, startupUrl])
+
+  // 2. Check for New Tab redirect (waits for storage load and pauses while Settings is open)
   useEffect(() => {
-    if (newTabMode !== 'redirect' || !newTabRedirectUrl.trim() || isCancelled) {
-      return
+    if (!isLoaded || paused || newTabMode !== 'redirect' || !newTabRedirectUrl.trim() || isCancelled) {
+      const clearTimer = setTimeout(() => setRedirectingTo(null), 0)
+      return () => clearTimeout(clearTimer)
     }
 
-    let target = newTabRedirectUrl.trim()
-    if (!/^https?:\/\//i.test(target)) target = `https://${target}`
+    const target = normalizeSafeHttpUrl(newTabRedirectUrl.trim())
+    if (!target) {
+      const clearTimer = setTimeout(() => setRedirectingTo(null), 0)
+      return () => clearTimeout(clearTimer)
+    }
 
     if (redirectCountdown <= 0) {
       window.location.replace(target)
@@ -53,7 +93,7 @@ export function useBrowserBehavior(config: BrowserBehaviorConfig) {
       clearTimeout(initTimer)
       clearInterval(timer)
     }
-  }, [newTabMode, newTabRedirectUrl, redirectCountdown, isCancelled])
+  }, [isLoaded, paused, newTabMode, newTabRedirectUrl, redirectCountdown, isCancelled])
 
   const cancelRedirect = () => {
     setIsCancelled(true)

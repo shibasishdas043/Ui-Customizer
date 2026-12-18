@@ -4,6 +4,7 @@ export type UpdateCheckStatus =
   | 'update_available'
   | 'up_to_date'
   | 'throttled'
+  | 'unsupported'
   | 'error'
 
 export interface UpdateInfo {

@@ -22,6 +22,7 @@ import {
   blendSuggestions,
 } from '../utils/searchRankingHelper'
 import { GlassSurface } from '../../../shared/components/GlassSurface'
+import { getSafeHttpUrl, normalizeSafeHttpUrl } from '../../../shared'
 
 
 interface SearchBarProps {
@@ -96,22 +97,39 @@ export const SearchBar: React.FC<SearchBarProps> = ({
     }
   }, [isCollapsed])
 
-  // Background permanent search engine icon migrator:
-  // Converts any uncached search engine icons into permanent Base64 Data URLs on mount.
+  const attemptedEngineIconsRef = useRef<Set<string>>(new Set())
+  const onUpdateEnginesRef = useRef(onUpdateEngines)
+
   useEffect(() => {
-    if (!engines || engines.length === 0 || !onUpdateEngines) return
+    onUpdateEnginesRef.current = onUpdateEngines
+  }, [onUpdateEngines])
+
+  // Background permanent search engine icon migrator:
+  // Converts any uncached search engine icons into permanent Base64 Data URLs once per engine state.
+  useEffect(() => {
+    if (!engines || engines.length === 0 || !onUpdateEnginesRef.current) return
+    const pending = engines.filter((engine) => {
+      const sig = `${engine.id}|${engine.url}|${engine.icon || ''}|${engine.iconType || ''}`
+      return !attemptedEngineIconsRef.current.has(sig)
+    })
+    if (pending.length === 0) return
+
+    pending.forEach((engine) => {
+      attemptedEngineIconsRef.current.add(`${engine.id}|${engine.url}|${engine.icon || ''}|${engine.iconType || ''}`)
+    })
+
     let isMounted = true
 
     migrateSearchEnginesToPermanentCache(engines).then((migrated) => {
-      if (isMounted && migrated) {
-        onUpdateEngines(migrated)
+      if (isMounted && migrated && onUpdateEnginesRef.current) {
+        onUpdateEnginesRef.current(migrated)
       }
     })
 
     return () => {
       isMounted = false
     }
-  }, [engines, onUpdateEngines])
+  }, [engines])
 
   // Automatic search bar focus & text selection on browser launch, new tab open, window focus, and after hitting Home button
   useEffect(() => {
@@ -142,43 +160,53 @@ export const SearchBar: React.FC<SearchBarProps> = ({
       }
 
       // Clean up the ?focus=1 query param from the address bar so the URL remains clean
-      if (typeof window !== 'undefined' && window.location.search.includes('focus')) {
+      if (typeof window !== 'undefined') {
         try {
-          const cleanSearch = window.location.search.replace(/[?&]focus=[^&]*/g, '').replace(/^&/, '?')
-          const cleanUrl = window.location.pathname + (cleanSearch.length > 1 ? cleanSearch : '')
-          window.history.replaceState(null, '', cleanUrl)
+          const params = new URLSearchParams(window.location.search)
+          if (params.has('focus')) {
+            params.delete('focus')
+            const remaining = params.toString()
+            const cleanUrl = window.location.pathname + (remaining ? `?${remaining}` : '') + window.location.hash
+            window.history.replaceState(null, '', cleanUrl)
+          }
         } catch {}
       }
+    }
+
+    const extraTimers: ReturnType<typeof setTimeout>[] = []
+    const scheduleFocus = (delay: number) => {
+      const id = setTimeout(focusSearchInput, delay)
+      extraTimers.push(id)
     }
 
     // 1. Initial focus routine on mount (New Tab open and Browser Launch)
     // In Chromium/Firefox new tabs, browser omnibox holds focus initially; staggered attempts capture focus seamlessly.
     focusSearchInput()
     const rafId = requestAnimationFrame(focusSearchInput)
-    const t1 = setTimeout(focusSearchInput, 50)
-    const t2 = setTimeout(focusSearchInput, 150)
-    const t3 = setTimeout(focusSearchInput, 300)
-    const t4 = setTimeout(focusSearchInput, 500)
+    scheduleFocus(50)
+    scheduleFocus(150)
+    scheduleFocus(300)
+    scheduleFocus(500)
 
     // 2. Window focus listener (when switching from other desktop apps or windows)
     const handleWindowFocus = () => {
       focusSearchInput()
-      setTimeout(focusSearchInput, 50)
+      scheduleFocus(50)
     }
 
     // 3. Tab visibility listener (when restoring background tabs or switching between tabs)
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
         focusSearchInput()
-        setTimeout(focusSearchInput, 50)
+        scheduleFocus(50)
       }
     }
 
     // 4. Page show listener (fired after hitting Home button, back/forward navigation, or BFCache restore)
     const handlePageShow = () => {
       focusSearchInput()
-      setTimeout(focusSearchInput, 50)
-      setTimeout(focusSearchInput, 150)
+      scheduleFocus(50)
+      scheduleFocus(150)
     }
 
     // 5. Popstate listener (history navigation / home button)
@@ -193,10 +221,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
 
     return () => {
       cancelAnimationFrame(rafId)
-      clearTimeout(t1)
-      clearTimeout(t2)
-      clearTimeout(t3)
-      clearTimeout(t4)
+      extraTimers.forEach(clearTimeout)
       window.removeEventListener('focus', handleWindowFocus)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
       window.removeEventListener('pageshow', handlePageShow)
@@ -206,10 +231,13 @@ export const SearchBar: React.FC<SearchBarProps> = ({
 
   // When auto-focus is disabled, guarantee that any residual ?focus=1 query param is immediately cleaned from the URL
   useEffect(() => {
-    if (!autoFocus && typeof window !== 'undefined' && window.location.search.includes('focus')) {
+    if (!autoFocus && typeof window !== 'undefined') {
       try {
-        const cleanSearch = window.location.search.replace(/[?&]focus=[^&]*/g, '').replace(/^&/, '?')
-        const cleanUrl = window.location.pathname + (cleanSearch.length > 1 ? cleanSearch : '')
+        const params = new URLSearchParams(window.location.search)
+        if (!params.has('focus')) return
+        params.delete('focus')
+        const remaining = params.toString()
+        const cleanUrl = window.location.pathname + (remaining ? `?${remaining}` : '') + window.location.hash
         window.history.replaceState(null, '', cleanUrl)
       } catch {}
     }
@@ -219,6 +247,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (e.defaultPrevented) return
         inputRef.current?.blur()
         setDropdownOpen(false)
         setShowSuggestions(false)
@@ -242,13 +271,24 @@ export const SearchBar: React.FC<SearchBarProps> = ({
         return
       }
 
-      // If active element is already an input or textarea, let it type normally
-      const activeEl = document.activeElement
+      // If active element is already an input, textarea, select, or contentEditable, let it type normally
+      const activeEl = document.activeElement as HTMLElement | null
       const isInputActive =
         activeEl &&
-        (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT')
+        (activeEl.tagName === 'INPUT' ||
+          activeEl.tagName === 'TEXTAREA' ||
+          activeEl.tagName === 'SELECT' ||
+          activeEl.isContentEditable)
 
       if (isInputActive) return
+
+      // Don't steal Space/Enter from focused buttons or links
+      const isInteractiveControlActive =
+        activeEl &&
+        (activeEl.tagName === 'BUTTON' ||
+          activeEl.tagName === 'A' ||
+          activeEl.getAttribute('role') === 'button')
+      if (isInteractiveControlActive && (e.key === ' ' || e.key === 'Enter')) return
 
       // Don't intercept if modifier keys like Ctrl, Cmd, Alt are pressed
       if (e.ctrlKey || e.metaKey || e.altKey) return
@@ -301,7 +341,9 @@ export const SearchBar: React.FC<SearchBarProps> = ({
     const timer = setTimeout(() => {
       fetchSearchSuggestions(trimmed, currentEngine, controller.signal)
         .then((results) => {
-          setSuggestions(results)
+          if (!controller.signal.aborted) {
+            setSuggestions(results)
+          }
         })
         .catch(() => {
           // Ignored on abort or network error
@@ -357,24 +399,47 @@ export const SearchBar: React.FC<SearchBarProps> = ({
   }, [isTyping, trimmedTypedQuery, historyMatches, suggestions])
 
 
+  const persistHistoryBeforeNavigate = async (searchText: string, engineId: string) => {
+    const savePromise = addSearchHistory(searchText, engineId).then(setHistory).catch(() => {})
+    if (searchInNewTab) return
+    await Promise.race([
+      savePromise,
+      new Promise<void>((resolve) => setTimeout(resolve, 250)),
+    ])
+  }
+
   const executeDirectUrlNavigation = (url: string) => {
+    const safeUrl = getSafeHttpUrl(url)
+    if (!safeUrl) return
     setShowSuggestions(false)
     setDropdownOpen(false)
     setSelectedIndex(-1)
     if (searchInNewTab) {
-      window.open(url, '_blank')
+      window.open(safeUrl, '_blank', 'noopener,noreferrer')
     } else {
-      window.location.assign(url)
+      window.location.assign(safeUrl)
     }
   }
 
   const executeSearchWithEngine = (engineId: string, customQuery?: string) => {
     const selectedItem = selectedIndex >= 0 ? dropdownItems[selectedIndex] : null
 
-    // 1. If user selected a direct URL recommendation
-    if (selectedItem?.type === 'url' && selectedItem.url) {
-      addSearchHistory(selectedItem.query, currentEngine).then(setHistory)
-      executeDirectUrlNavigation(selectedItem.url)
+    const runNavigation = (url: string, historyText: string, saveEngineId: string) => {
+      const safeUrl = getSafeHttpUrl(url)
+      if (!safeUrl) return
+      if (searchInNewTab) {
+        void addSearchHistory(historyText, saveEngineId).then(setHistory).catch(() => {})
+        executeDirectUrlNavigation(safeUrl)
+      } else {
+        void persistHistoryBeforeNavigate(historyText, saveEngineId).then(() => {
+          executeDirectUrlNavigation(safeUrl)
+        })
+      }
+    }
+
+    // 1. If user selected a direct URL recommendation (only when not explicitly clicking another query)
+    if (customQuery === undefined && selectedItem?.type === 'url' && selectedItem.url) {
+      runNavigation(selectedItem.url, selectedItem.query, engineId)
       return
     }
 
@@ -390,14 +455,12 @@ export const SearchBar: React.FC<SearchBarProps> = ({
 
     // 2. Direct URL navigation check (e.g. user typed "github.com" or "localhost:3000")
     if (isValidUrl(trimmed)) {
-      addSearchHistory(trimmed, engineId).then(setHistory)
-      const directUrl = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`
-      executeDirectUrlNavigation(directUrl)
-      return
+      const directUrl = normalizeSafeHttpUrl(trimmed)
+      if (directUrl) {
+        runNavigation(directUrl, trimmed, engineId)
+        return
+      }
     }
-
-    // 3. Asynchronously record into smart search history
-    addSearchHistory(trimmed, engineId).then(setHistory)
 
     const engineToUse = activeEnginesList.find((e) => e.id === engineId) || activeEngine
 
@@ -406,16 +469,8 @@ export const SearchBar: React.FC<SearchBarProps> = ({
       onEngineChange(engineId)
     }
 
-    setShowSuggestions(false)
-    setDropdownOpen(false)
-    setSelectedIndex(-1)
-
     const targetUrl = buildSearchUrl(engineToUse.url, trimmed)
-    if (searchInNewTab) {
-      window.open(targetUrl, '_blank')
-    } else {
-      window.location.assign(targetUrl)
-    }
+    runNavigation(targetUrl, trimmed, engineId)
   }
 
   const handleRemoveHistoryItem = (targetQuery: string) => {
@@ -467,12 +522,23 @@ export const SearchBar: React.FC<SearchBarProps> = ({
       e.preventDefault()
       const clean = (selectedIndex >= 0 && dropdownItems[selectedIndex] ? dropdownItems[selectedIndex].query : query).trim()
       if (clean) {
-        const url = /^https?:\/\//i.test(clean)
-          ? clean
-          : `https://www.${clean.replace(/^(https?:\/\/)?(www\.)?/, '')}.com`
-        addSearchHistory(clean, currentEngine).then(setHistory)
-        executeDirectUrlNavigation(url)
-        return
+        let candidateUrl: string | null = null
+        if (/^https?:\/\//i.test(clean) || isValidUrl(clean)) {
+          candidateUrl = normalizeSafeHttpUrl(clean)
+        } else if (!/\s/.test(clean) && !clean.includes('/') && !clean.includes('.')) {
+          candidateUrl = normalizeSafeHttpUrl(`https://www.${clean}.com`)
+        }
+        if (candidateUrl) {
+          if (searchInNewTab) {
+            void addSearchHistory(clean, currentEngine).then(setHistory).catch(() => {})
+            executeDirectUrlNavigation(candidateUrl)
+          } else {
+            void persistHistoryBeforeNavigate(clean, currentEngine).then(() => {
+              executeDirectUrlNavigation(candidateUrl)
+            })
+          }
+          return
+        }
       }
     }
 
@@ -558,6 +624,8 @@ export const SearchBar: React.FC<SearchBarProps> = ({
     } else if (e.key === 'Escape') {
       if (showSuggestions || ghostRemainder || selectedIndex >= 0) {
         e.preventDefault()
+        e.stopPropagation()
+        e.nativeEvent.stopImmediatePropagation()
         setShowSuggestions(false)
         setSelectedIndex(-1)
         setQuery(rawTypedQueryRef.current)
@@ -770,12 +838,18 @@ export const SearchBar: React.FC<SearchBarProps> = ({
                         key={engine.id}
                         type="button"
                         onMouseDown={(e) => {
+                          if (e.button !== 0) return
                           e.preventDefault()
                           e.stopPropagation()
                           executeSearchWithEngine(engine.id)
                         }}
+                        onClick={(e) => {
+                          if (e.detail === 0) {
+                            executeSearchWithEngine(engine.id)
+                          }
+                        }}
                         title={`Search "${query.trim()}" on ${engine.name} (Press Tab to cycle)`}
-                        className={`relative w-[30px] h-[30px] rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] border-0 outline-none select-none ${
+                        className={`relative w-[30px] h-[30px] rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-[background-color,transform,opacity,box-shadow] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] border-0 outline-none select-none ${
                           isActive
                             ? 'bg-neutral-900/15 dark:bg-white/25 ring-2 ring-[var(--accent-color)] shadow-[0_0_10px_var(--accent-color)]/30 scale-105 z-10'
                             : 'bg-black/6 dark:bg-white/10 ring-1 ring-black/10 dark:ring-white/15 hover:bg-black/12 dark:hover:bg-white/20 hover:scale-105 active:scale-95 opacity-80 hover:opacity-100'

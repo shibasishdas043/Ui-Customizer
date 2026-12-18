@@ -1,8 +1,14 @@
 import React from 'react'
 import { Globe, ArrowRight, ExternalLink, ShieldCheck, Home, Info, RefreshCw, CheckCircle2, Sparkles } from 'lucide-react'
 import type { BrowserBehaviorConfig } from '../types'
-import { getAppVersion, isExtensionRuntime } from '../../../shared'
-import { useAutoUpdate } from '../../auto-update'
+import { getAppVersion, isExtensionRuntime, normalizeSafeHttpUrl } from '../../../shared'
+import type { UpdateInfo } from '../../auto-update'
+
+interface AutoUpdateProps {
+  updateInfo: UpdateInfo
+  checkForUpdate: () => void
+  applyUpdate: () => void
+}
 
 function formatLastChecked(timestamp: number): string {
   if (!timestamp) return 'Never'
@@ -24,12 +30,18 @@ function formatLastChecked(timestamp: number): string {
 interface BrowserSettingsTabProps {
   config: BrowserBehaviorConfig
   onUpdate: (updater: Partial<BrowserBehaviorConfig>) => void
+  autoUpdate: AutoUpdateProps
 }
 
-export const BrowserSettingsTab: React.FC<BrowserSettingsTabProps> = ({ config, onUpdate }) => {
+export const BrowserSettingsTab: React.FC<BrowserSettingsTabProps> = ({
+  config,
+  onUpdate,
+  autoUpdate,
+}) => {
   const version = getAppVersion()
   const isExtension = isExtensionRuntime()
-  const { updateInfo, checkForUpdate, applyUpdate } = useAutoUpdate()
+  const { updateInfo, checkForUpdate, applyUpdate } = autoUpdate
+  const safeHomepageHref = normalizeSafeHttpUrl(config.homepageUrl || '')
 
   return (
     <div className="space-y-4">
@@ -38,7 +50,7 @@ export const BrowserSettingsTab: React.FC<BrowserSettingsTabProps> = ({ config, 
         <ShieldCheck className="w-5 h-5 text-[var(--accent-color)] mt-0.5 shrink-0" />
         <div className="text-xs text-[#383531] dark:text-[#cfc4b2] leading-relaxed font-medium">
           <strong className="text-[#141413] dark:text-[#faf9f5] block mb-0.5 font-bold">Browser Control Center</strong>
-          Configure what webpage opens when you launch your browser, click the home button, or open a new tab.
+          Configure what webpage opens when you launch your browser or open a new tab, and keep a quick-test homepage URL handy.
         </div>
       </div>
 
@@ -53,14 +65,14 @@ export const BrowserSettingsTab: React.FC<BrowserSettingsTabProps> = ({ config, 
           <button
             type="button"
             onClick={() => onUpdate({ newTabMode: 'aura' })}
-            className={`p-3.5 rounded-2xl text-xs font-semibold text-left transition-all cursor-pointer border-0 outline-none ${
+            className={`p-3.5 rounded-2xl text-xs font-semibold text-left transition-[background-color,color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer border-0 outline-none ${
               config.newTabMode === 'aura'
                 ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)]'
                 : 'bg-white dark:bg-white/[0.04] text-[#141413] dark:text-[#ece6dc] hover:bg-[#f5f0e8] dark:hover:bg-white/[0.08] dark:hover:text-[#faf9f5] shadow-xs'
             }`}
           >
             Aura Startpage
-            <span className={`block text-[10px] font-medium mt-1 ${config.newTabMode === 'aura' ? 'opacity-90' : 'text-[#383531] dark:text-[#cfc4b2]'}`}>
+            <span className={`block text-[10px] font-medium mt-1 transition-[color,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${config.newTabMode === 'aura' ? 'opacity-90' : 'text-[#383531] dark:text-[#cfc4b2]'}`}>
               Displays your custom widgets and wallpapers.
             </span>
           </button>
@@ -68,14 +80,14 @@ export const BrowserSettingsTab: React.FC<BrowserSettingsTabProps> = ({ config, 
           <button
             type="button"
             onClick={() => onUpdate({ newTabMode: 'redirect' })}
-            className={`p-3.5 rounded-2xl text-xs font-semibold text-left transition-all cursor-pointer border-0 outline-none ${
+            className={`p-3.5 rounded-2xl text-xs font-semibold text-left transition-[background-color,color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer border-0 outline-none ${
               config.newTabMode === 'redirect'
                 ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)]'
                 : 'bg-white dark:bg-white/[0.04] text-[#141413] dark:text-[#ece6dc] hover:bg-[#f5f0e8] dark:hover:bg-white/[0.08] dark:hover:text-[#faf9f5] shadow-xs'
             }`}
           >
             Saved Webpage
-            <span className={`block text-[10px] font-medium mt-1 ${config.newTabMode === 'redirect' ? 'opacity-90' : 'text-[#383531] dark:text-[#cfc4b2]'}`}>
+            <span className={`block text-[10px] font-medium mt-1 transition-[color,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${config.newTabMode === 'redirect' ? 'opacity-90' : 'text-[#383531] dark:text-[#cfc4b2]'}`}>
               Redirects to your chosen website.
             </span>
           </button>
@@ -176,12 +188,12 @@ export const BrowserSettingsTab: React.FC<BrowserSettingsTabProps> = ({ config, 
             placeholder="https://..."
             className="flex-1 h-10 px-3.5 rounded-xl bg-white dark:bg-white/[0.04] text-xs text-[#141413] dark:text-[#ece6dc] placeholder:text-[#524f49] dark:placeholder:text-[#a8a49c] outline-none border-0 shadow-xs"
           />
-          {config.homepageUrl && (
+          {safeHomepageHref && (
             <a
-              href={config.homepageUrl.startsWith('http') ? config.homepageUrl : `https://${config.homepageUrl}`}
+              href={safeHomepageHref}
               target="_blank"
-              rel="noreferrer"
-              className="h-10 w-10 rounded-xl bg-white dark:bg-white/[0.04] hover:bg-[#f5f0e8] dark:hover:bg-white/[0.08] text-[#141413] dark:text-[#ece6dc] hover:text-black dark:hover:text-white flex items-center justify-center transition-all shadow-xs"
+              rel="noopener noreferrer"
+              className="h-10 w-10 rounded-xl bg-white dark:bg-white/[0.04] hover:bg-[#f5f0e8] dark:hover:bg-white/[0.08] text-[#141413] dark:text-[#ece6dc] hover:text-black dark:hover:text-white flex items-center justify-center transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] shadow-xs"
               title="Test URL"
             >
               <ExternalLink className="w-4 h-4" />
@@ -226,7 +238,7 @@ export const BrowserSettingsTab: React.FC<BrowserSettingsTabProps> = ({ config, 
               <button
                 type="button"
                 onClick={applyUpdate}
-                className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs active:scale-95 transition-all cursor-pointer"
+                className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs active:scale-95 transition-[background-color,color,box-shadow,transform] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>Restart & Update</span>
@@ -236,7 +248,7 @@ export const BrowserSettingsTab: React.FC<BrowserSettingsTabProps> = ({ config, 
                 type="button"
                 onClick={checkForUpdate}
                 disabled={updateInfo.status === 'checking'}
-                className="px-3 py-1.5 rounded-xl bg-white dark:bg-white/[0.06] hover:bg-black/5 dark:hover:bg-white/10 text-[#141413] dark:text-[#ece6dc] text-xs font-semibold flex items-center gap-1.5 border border-black/5 dark:border-white/5 disabled:opacity-50 transition-all cursor-pointer shadow-xs"
+                className="px-3 py-1.5 rounded-xl bg-white dark:bg-white/[0.06] hover:bg-black/5 dark:hover:bg-white/10 text-[#141413] dark:text-[#ece6dc] text-xs font-semibold flex items-center gap-1.5 border border-black/5 dark:border-white/5 disabled:opacity-50 transition-[background-color,color,box-shadow,opacity] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer shadow-xs"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${updateInfo.status === 'checking' ? 'animate-spin text-[var(--accent-color)]' : ''}`} />
                 <span>{updateInfo.status === 'checking' ? 'Checking...' : 'Check for Updates'}</span>
@@ -262,6 +274,12 @@ export const BrowserSettingsTab: React.FC<BrowserSettingsTabProps> = ({ config, 
           {updateInfo.status === 'throttled' && (
             <p className="text-[10px] text-[#736e65] dark:text-[#a8a49c]">
               Check throttled by Chrome (already checked recently).
+            </p>
+          )}
+
+          {updateInfo.status === 'unsupported' && (
+            <p className="text-[10px] text-[#736e65] dark:text-[#a8a49c]">
+              Automatic extension updates are only available in the installed Chrome Extension runtime.
             </p>
           )}
 

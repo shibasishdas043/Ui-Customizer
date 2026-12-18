@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { motion, AnimatePresence } from 'framer-motion'
 import {
   Cloud,
   Quote,
@@ -137,14 +138,16 @@ export const WidgetsTab: React.FC<WidgetsTabProps> = ({ settings, onUpdate, onNa
       setIsSearching(true)
       try {
         const results = await searchCities(query, abortCtrl.signal)
+        if (abortCtrl.signal.aborted) return
         setSearchResults(results)
         setShowDropdown(results.length > 0)
         setHighlightedIndex(results.length > 0 ? 0 : -1)
       } catch {
+        if (abortCtrl.signal.aborted) return
         setSearchResults([])
         setHighlightedIndex(-1)
       } finally {
-        setIsSearching(false)
+        if (!abortCtrl.signal.aborted) setIsSearching(false)
       }
     }, 240)
 
@@ -172,7 +175,7 @@ export const WidgetsTab: React.FC<WidgetsTabProps> = ({ settings, onUpdate, onNa
     setShowDropdown(false)
     setSearchResults([])
     setHighlightedIndex(-1)
-    // Save exact coordinates to cache for instant 0ms weather loading
+    // Save exact coordinates once for instant weather loading
     saveManualLocation({
       city: city.name,
       lat: city.latitude,
@@ -183,15 +186,6 @@ export const WidgetsTab: React.FC<WidgetsTabProps> = ({ settings, onUpdate, onNa
     })
     setCitySearchQuery(formattedCity)
     onUpdate({ weatherCity: formattedCity })
-    clearLocationCache()
-    saveManualLocation({
-      city: city.name,
-      lat: city.latitude,
-      lon: city.longitude,
-      state: city.admin1,
-      country: city.country,
-      source: 'manual',
-    })
     window.dispatchEvent(new CustomEvent('aura:weather-refresh'))
   }
 
@@ -210,6 +204,9 @@ export const WidgetsTab: React.FC<WidgetsTabProps> = ({ settings, onUpdate, onNa
         handleSelectCity(searchResults[highlightedIndex])
       }
     } else if (e.key === 'Escape') {
+      e.preventDefault()
+      e.stopPropagation()
+      e.nativeEvent.stopImmediatePropagation()
       setShowDropdown(false)
       setIsUserTyping(false)
     }
@@ -246,7 +243,6 @@ export const WidgetsTab: React.FC<WidgetsTabProps> = ({ settings, onUpdate, onNa
           weatherAutoLocation: true,
           weatherCity: '',
         })
-        clearLocationCache()
         window.dispatchEvent(new CustomEvent('aura:weather-refresh'))
         setDetectFeedback(`Switched to Auto-Detect: ${loc.city}`)
         setTimeout(() => setDetectFeedback(null), 3500)
@@ -284,7 +280,7 @@ export const WidgetsTab: React.FC<WidgetsTabProps> = ({ settings, onUpdate, onNa
               <button
                 type="button"
                 onClick={() => onUpdate({ clockAnalog: false })}
-                className={`px-3 py-1 rounded-lg transition-all border-0 outline-none cursor-pointer ${
+                className={`px-3 py-1 rounded-lg transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] border-0 outline-none cursor-pointer ${
                   !settings.clockAnalog
                     ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)] font-semibold shadow-xs'
                     : 'text-[#524f49] dark:text-[#a8a49c] hover:text-[#141413] dark:hover:text-[#faf9f5] hover:bg-black/5 dark:hover:bg-white/[0.06] font-medium'
@@ -295,7 +291,7 @@ export const WidgetsTab: React.FC<WidgetsTabProps> = ({ settings, onUpdate, onNa
               <button
                 type="button"
                 onClick={() => onUpdate({ clockAnalog: true })}
-                className={`px-3 py-1 rounded-lg transition-all border-0 outline-none cursor-pointer ${
+                className={`px-3 py-1 rounded-lg transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] border-0 outline-none cursor-pointer ${
                   settings.clockAnalog
                     ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)] font-semibold shadow-xs'
                     : 'text-[#524f49] dark:text-[#a8a49c] hover:text-[#141413] dark:hover:text-[#faf9f5] hover:bg-black/5 dark:hover:bg-white/[0.06] font-medium'
@@ -394,7 +390,7 @@ export const WidgetsTab: React.FC<WidgetsTabProps> = ({ settings, onUpdate, onNa
                       clearLocationCache()
                       window.dispatchEvent(new CustomEvent('aura:weather-refresh'))
                     }}
-                    className={`px-2 py-1.5 text-xs rounded-lg transition-all border-0 outline-none cursor-pointer ${
+                    className={`px-2 py-1.5 text-xs rounded-lg transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] border-0 outline-none cursor-pointer ${
                       (settings.weatherGeolocation ?? 'approximate') === 'approximate'
                         ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)] font-semibold shadow-xs'
                         : 'text-[#524f49] dark:text-[#a8a49c] hover:text-[#141413] dark:hover:text-[#faf9f5] hover:bg-black/5 dark:hover:bg-white/[0.06] font-medium'
@@ -412,7 +408,7 @@ export const WidgetsTab: React.FC<WidgetsTabProps> = ({ settings, onUpdate, onNa
                         weatherAutoLocation: false,
                       })
                     }}
-                    className={`px-2 py-1.5 text-xs rounded-lg transition-all border-0 outline-none cursor-pointer ${
+                    className={`px-2 py-1.5 text-xs rounded-lg transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] border-0 outline-none cursor-pointer ${
                       settings.weatherGeolocation === 'off'
                         ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)] font-semibold shadow-xs'
                         : 'text-[#524f49] dark:text-[#a8a49c] hover:text-[#141413] dark:hover:text-[#faf9f5] hover:bg-black/5 dark:hover:bg-white/[0.06] font-medium'
@@ -430,7 +426,7 @@ export const WidgetsTab: React.FC<WidgetsTabProps> = ({ settings, onUpdate, onNa
                         weatherAutoLocation: true,
                       })
                     }}
-                    className={`px-2 py-1.5 text-xs rounded-lg transition-all border-0 outline-none cursor-pointer ${
+                    className={`px-2 py-1.5 text-xs rounded-lg transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] border-0 outline-none cursor-pointer ${
                       settings.weatherGeolocation === 'precise'
                         ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)] font-semibold shadow-xs'
                         : 'text-[#524f49] dark:text-[#a8a49c] hover:text-[#141413] dark:hover:text-[#faf9f5] hover:bg-black/5 dark:hover:bg-white/[0.06] font-medium'
@@ -477,7 +473,7 @@ export const WidgetsTab: React.FC<WidgetsTabProps> = ({ settings, onUpdate, onNa
                     type="button"
                     onClick={handleRefreshLocation}
                     disabled={isDetecting}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/5 dark:bg-white/[0.06] hover:bg-black/10 dark:hover:bg-white/[0.1] text-xs font-medium text-[#141413] dark:text-slate-200 transition-all border-0 outline-none cursor-pointer disabled:opacity-50"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/5 dark:bg-white/[0.06] hover:bg-black/10 dark:hover:bg-white/[0.1] text-xs font-medium text-[#141413] dark:text-slate-200 transition-[background-color,color,opacity] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] border-0 outline-none cursor-pointer disabled:opacity-50"
                   >
                     {isDetecting ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-color)]" />
@@ -520,7 +516,7 @@ export const WidgetsTab: React.FC<WidgetsTabProps> = ({ settings, onUpdate, onNa
                   </div>
 
                   <div className="relative">
-                    <div className="relative flex items-center rounded-xl bg-white dark:bg-white/[0.04] shadow-xs border border-black/5 dark:border-white/5 focus-within:ring-2 focus-within:ring-[var(--accent-color)]/30 focus-within:border-[var(--accent-color)]/40 transition-all">
+                    <div className="relative flex items-center rounded-xl bg-white dark:bg-white/[0.04] shadow-xs border border-black/5 dark:border-white/5 focus-within:ring-2 focus-within:ring-[var(--accent-color)]/30 focus-within:border-[var(--accent-color)]/40 transition-[background-color,border-color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)]">
                       <Search className="w-3.5 h-3.5 absolute left-3 text-[#524f49] dark:text-slate-400 pointer-events-none" />
                       <input
                         type="text"
@@ -565,8 +561,25 @@ export const WidgetsTab: React.FC<WidgetsTabProps> = ({ settings, onUpdate, onNa
                     </div>
 
                     {/* Autocomplete Results Dropdown */}
-                    {showDropdown && isUserTyping && searchResults.length > 0 && settings.weatherGeolocation === 'off' && (
-                      <div className="absolute z-50 left-0 right-0 mt-1.5 max-h-64 overflow-y-auto rounded-2xl bg-white/95 dark:bg-[#181715]/95 backdrop-blur-xl border border-black/10 dark:border-white/10 shadow-2xl p-1.5 space-y-1 transition-all">
+                    <AnimatePresence>
+                      {showDropdown && isUserTyping && searchResults.length > 0 && settings.weatherGeolocation === 'off' && (
+                        <motion.div
+                          initial={{ opacity: 0, y: -6, scale: 0.97 }}
+                          animate={{
+                            opacity: 1,
+                            y: 0,
+                            scale: 1,
+                            transition: { duration: 0.24, ease: [0.16, 1, 0.3, 1] },
+                          }}
+                          exit={{
+                            opacity: 0,
+                            y: -4,
+                            scale: 0.98,
+                            transition: { duration: 0.16, ease: [0.4, 0, 1, 1] },
+                          }}
+                          style={{ transformOrigin: 'top' }}
+                          className="absolute z-50 left-0 right-0 mt-1.5 max-h-64 overflow-y-auto rounded-2xl bg-white/95 dark:bg-[#181715]/95 backdrop-blur-xl border border-black/10 dark:border-white/10 shadow-2xl p-1.5 space-y-1"
+                        >
                         <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[#736e65] dark:text-slate-400 flex items-center justify-between border-b border-black/5 dark:border-white/5 pb-1 mb-1">
                           <span>Suggestions ({searchResults.length})</span>
                           <span className="text-[9px] font-normal lowercase tracking-normal flex items-center gap-1.5 text-[#8c867a] dark:text-slate-400">
@@ -588,7 +601,7 @@ export const WidgetsTab: React.FC<WidgetsTabProps> = ({ settings, onUpdate, onNa
                               type="button"
                               onMouseEnter={() => setHighlightedIndex(index)}
                               onClick={() => handleSelectCity(city)}
-                              className={`w-full text-left px-2.5 py-2 rounded-xl transition-all flex items-center gap-2.5 border-0 cursor-pointer ${
+                              className={`w-full text-left px-2.5 py-2 rounded-xl transition-[background-color,color,box-shadow] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] flex items-center gap-2.5 border-0 cursor-pointer ${
                                 isSelected
                                   ? 'bg-[var(--accent-color)]/12 dark:bg-[var(--accent-color)]/20 text-[#141413] dark:text-white shadow-xs ring-1 ring-[var(--accent-color)]/30'
                                   : 'hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-[#141413] dark:text-slate-200'
@@ -596,7 +609,7 @@ export const WidgetsTab: React.FC<WidgetsTabProps> = ({ settings, onUpdate, onNa
                             >
                               {/* Location Pin Icon */}
                               <div
-                                className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                                className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-[background-color,color] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
                                   isSelected
                                     ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)]'
                                     : 'bg-black/[0.04] dark:bg-white/[0.06] text-[#736e65] dark:text-slate-400'
@@ -632,8 +645,9 @@ export const WidgetsTab: React.FC<WidgetsTabProps> = ({ settings, onUpdate, onNa
                             </button>
                           )
                         })}
-                      </div>
-                    )}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </div>
                 </div>
               )}
@@ -644,7 +658,7 @@ export const WidgetsTab: React.FC<WidgetsTabProps> = ({ settings, onUpdate, onNa
                   <button
                     type="button"
                     onClick={() => onUpdate({ tempUnit: 'celsius' })}
-                    className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all border-0 outline-none cursor-pointer ${
+                    className={`px-3 py-1 rounded-lg text-xs font-semibold transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] border-0 outline-none cursor-pointer ${
                       settings.tempUnit === 'celsius'
                         ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)] shadow-xs'
                         : 'text-[#524f49] dark:text-[#a8a49c] hover:text-[#141413] dark:hover:text-[#faf9f5] hover:bg-black/5 dark:hover:bg-white/[0.06] font-medium'
@@ -655,7 +669,7 @@ export const WidgetsTab: React.FC<WidgetsTabProps> = ({ settings, onUpdate, onNa
                   <button
                     type="button"
                     onClick={() => onUpdate({ tempUnit: 'fahrenheit' })}
-                    className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all border-0 outline-none cursor-pointer ${
+                    className={`px-3 py-1 rounded-lg text-xs font-semibold transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] border-0 outline-none cursor-pointer ${
                       settings.tempUnit === 'fahrenheit'
                         ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)] shadow-xs'
                         : 'text-[#524f49] dark:text-[#a8a49c] hover:text-[#141413] dark:hover:text-[#faf9f5] hover:bg-black/5 dark:hover:bg-white/[0.06] font-medium'
@@ -720,7 +734,7 @@ export const WidgetsTab: React.FC<WidgetsTabProps> = ({ settings, onUpdate, onNa
                         key={lang.code}
                         type="button"
                         onClick={() => onUpdate({ quoteLanguage: lang.code })}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all border-0 outline-none cursor-pointer ${
+                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] border-0 outline-none cursor-pointer ${
                           (settings.quoteLanguage || 'en') === lang.code
                             ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)] shadow-xs'
                             : 'text-[#524f49] dark:text-[#a8a49c] hover:text-[#141413] dark:hover:text-[#faf9f5] hover:bg-black/5 dark:hover:bg-white/[0.06] font-medium'

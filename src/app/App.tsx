@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ExternalLink, X, Sliders } from 'lucide-react'
 import { Navbar } from '../shared'
@@ -14,22 +14,22 @@ import { MediaPill, useNowPlayingTab } from '../features/media-pill'
 import { useAutoUpdate, UpdateAvailableToast } from '../features/auto-update'
 import type { AccentColor } from '../features/customizer'
 
-const ACCENT_COLOR_MAP: Record<AccentColor, { hex: string; rgb: string; textDark?: boolean }> = {
-  ocean: { hex: '#0081a7', rgb: '0, 129, 167', textDark: false },
-  cyan: { hex: '#00afb9', rgb: '0, 175, 185', textDark: false },
-  cream: { hex: '#fdfcdc', rgb: '253, 252, 220', textDark: true },
-  peach: { hex: '#fed9b7', rgb: '254, 217, 183', textDark: true },
-  coral: { hex: '#f07167', rgb: '240, 113, 103', textDark: false },
+const ACCENT_COLOR_MAP: Record<AccentColor, { hex: string; rgb: string; contrast: string; canonical: 'ocean' | 'cyan' | 'cream' | 'peach' | 'coral' }> = {
+  ocean: { hex: '#0081a7', rgb: '0, 129, 167', contrast: '#ffffff', canonical: 'ocean' },
+  cyan: { hex: '#00afb9', rgb: '0, 175, 185', contrast: '#082326', canonical: 'cyan' },
+  cream: { hex: '#fdfcdc', rgb: '253, 252, 220', contrast: '#1f1d14', canonical: 'cream' },
+  peach: { hex: '#fed9b7', rgb: '254, 217, 183', contrast: '#24180f', canonical: 'peach' },
+  coral: { hex: '#f07167', rgb: '240, 113, 103', contrast: '#230f0e', canonical: 'coral' },
   // Backward compatibility mappings
-  indigo: { hex: '#0081a7', rgb: '0, 129, 167', textDark: false },
-  emerald: { hex: '#00afb9', rgb: '0, 175, 185', textDark: false },
-  rose: { hex: '#f07167', rgb: '240, 113, 103', textDark: false },
-  amber: { hex: '#fed9b7', rgb: '254, 217, 183', textDark: true },
-  violet: { hex: '#0081a7', rgb: '0, 129, 167', textDark: false },
+  indigo: { hex: '#0081a7', rgb: '0, 129, 167', contrast: '#ffffff', canonical: 'ocean' },
+  emerald: { hex: '#00afb9', rgb: '0, 175, 185', contrast: '#082326', canonical: 'cyan' },
+  rose: { hex: '#f07167', rgb: '240, 113, 103', contrast: '#230f0e', canonical: 'coral' },
+  amber: { hex: '#fed9b7', rgb: '254, 217, 183', contrast: '#24180f', canonical: 'peach' },
+  violet: { hex: '#0081a7', rgb: '0, 129, 167', contrast: '#ffffff', canonical: 'ocean' },
 }
 
 export default function App() {
-  const { settings, updateSettings, resetSettings } = useSettingsStorage()
+  const { settings, updateSettings, resetSettings, isLoaded } = useSettingsStorage()
   const [isCustomizerOpen, setIsCustomizerOpen] = useState(false)
   const [isMediaPillHovered, setIsMediaPillHovered] = useState(false)
   const [isSearchTyping, setIsSearchTyping] = useState(false)
@@ -45,18 +45,45 @@ export default function App() {
     settings.showMediaPill ?? true,
   )
 
-  // Auto update check (runs once a day in background, listens for Chrome update downloads)
-  const { updateInfo, applyUpdate } = useAutoUpdate()
+  const hasActiveMediaPill = Boolean(settings.showMediaPill && activeMedia)
+  const [prevHasMediaPill, setPrevHasMediaPill] = useState(hasActiveMediaPill)
+  if (prevHasMediaPill !== hasActiveMediaPill) {
+    setPrevHasMediaPill(hasActiveMediaPill)
+    if (!hasActiveMediaPill && isMediaPillHovered) {
+      setIsMediaPillHovered(false)
+    }
+  }
+  const mediaPillExpanded = hasActiveMediaPill && isMediaPillHovered
 
-  // Browser redirect & startup hook
-  const { redirectingTo, countdown, cancelRedirect } = useBrowserBehavior({
-    newTabMode: settings.newTabMode,
-    newTabRedirectUrl: settings.newTabRedirectUrl,
-    startupMode: settings.startupMode,
-    startupUrl: settings.startupUrl,
-    homepageUrl: settings.homepageUrl,
-    redirectCountdown: settings.redirectCountdown,
-  })
+  const handleEngineChange = useCallback(
+    (engine: string) => updateSettings({ searchEngine: engine }),
+    [updateSettings],
+  )
+  const handleUpdateEngines = useCallback(
+    (newEngines: typeof settings.searchEngines) => updateSettings({ searchEngines: newEngines }),
+    [updateSettings],
+  )
+  const handleUpdateLinks = useCallback(
+    (newLinks: typeof settings.quickLinks) => updateSettings({ quickLinks: newLinks }),
+    [updateSettings],
+  )
+  const handleOpenSettings = useCallback(() => setIsCustomizerOpen(true), [])
+
+  // Auto update check (runs once a day in background, listens for Chrome update downloads)
+  const { updateInfo, checkForUpdate, applyUpdate } = useAutoUpdate()
+
+  // Browser redirect & startup hook (waits for storage load and pauses while Settings is open)
+  const { redirectingTo, countdown, cancelRedirect } = useBrowserBehavior(
+    {
+      newTabMode: settings.newTabMode,
+      newTabRedirectUrl: settings.newTabRedirectUrl,
+      startupMode: settings.startupMode,
+      startupUrl: settings.startupUrl,
+      homepageUrl: settings.homepageUrl,
+      redirectCountdown: settings.redirectCountdown,
+    },
+    { isLoaded, paused: isCustomizerOpen },
+  )
 
   // Synchronize HTML theme class (Dark / Light / System) with real-time OS listener
   useEffect(() => {
@@ -84,8 +111,8 @@ export default function App() {
     root.style.setProperty('--accent-color', config.hex)
     root.style.setProperty('--accent-rgb', config.rgb)
     root.style.setProperty('--accent-glow', 'transparent')
-    root.style.setProperty('--accent-contrast', config.textDark ? '#0f172a' : '#ffffff')
-    root.setAttribute('data-accent', settings.accentColor)
+    root.style.setProperty('--accent-contrast', config.contrast)
+    root.setAttribute('data-accent', config.canonical)
   }, [settings.accentColor])
 
   // Synchronize Typography Style attribute
@@ -93,22 +120,28 @@ export default function App() {
     document.documentElement.setAttribute('data-font', settings.fontFamily)
   }, [settings.fontFamily])
 
-  // Clean up ?focus query parameter from the address bar when auto-focus is disabled
+  // Clean up ?focus query parameter from the address bar when auto-focus or search is disabled
   useEffect(() => {
-    if (settings.searchAutoFocus === false && typeof window !== 'undefined' && window.location.search.includes('focus')) {
+    if (
+      (settings.searchAutoFocus === false || settings.showSearch === false) &&
+      typeof window !== 'undefined'
+    ) {
       try {
-        const cleanSearch = window.location.search.replace(/[?&]focus=[^&]*/g, '').replace(/^&/, '?')
-        const cleanUrl = window.location.pathname + (cleanSearch.length > 1 ? cleanSearch : '')
+        const params = new URLSearchParams(window.location.search)
+        if (!params.has('focus')) return
+        params.delete('focus')
+        const remaining = params.toString()
+        const cleanUrl = window.location.pathname + (remaining ? `?${remaining}` : '') + window.location.hash
         window.history.replaceState(null, '', cleanUrl)
       } catch {}
     }
-  }, [settings.searchAutoFocus])
+  }, [settings.searchAutoFocus, settings.showSearch])
 
   return (
     <main className="relative min-h-screen w-full flex flex-col justify-between overflow-hidden bg-transparent">
       {/* Live Custom CSS Injection */}
       {settings.customCss && (
-        <style dangerouslySetInnerHTML={{ __html: settings.customCss }} />
+        <style>{settings.customCss}</style>
       )}
 
       {/* Dynamic Wallpaper Ambience Engine */}
@@ -236,7 +269,7 @@ export default function App() {
       {/* Hero Center Section */}
       <div className="flex-1 flex flex-col items-center justify-center px-4 py-16 z-10">
         <div
-          className={`w-full max-w-4xl flex flex-col items-center space-y-6 sm:space-y-8 transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+          className={`w-full max-w-4xl flex flex-col items-center space-y-6 sm:space-y-8 transition-[transform,opacity,margin] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
             !settings.clockAnalog || !settings.showClock ? 'pt-16 sm:pt-24 md:pt-28' : ''
           }`}
         >
@@ -285,10 +318,10 @@ export default function App() {
           )}
 
           {/* Search Bar & Now Playing Media Pill Row */}
-          {(settings.showSearch || (settings.showMediaPill && activeMedia)) && (
+          {(settings.showSearch || hasActiveMediaPill) && (
             <div
-              className={`w-full mx-auto flex items-center justify-center gap-3 px-4 z-20 ${
-                settings.showSearch && settings.showMediaPill && activeMedia
+              className={`w-full mx-auto flex flex-wrap sm:flex-nowrap items-center justify-center gap-3 px-4 z-20 ${
+                settings.showSearch && hasActiveMediaPill
                   ? 'max-w-3xl'
                   : 'max-w-2xl'
               }`}
@@ -303,23 +336,22 @@ export default function App() {
                     }
                   }}
                   animate={{
-                    width:
-                      activeMedia && settings.showMediaPill
-                        ? isMediaPillHovered
-                          ? isSearchTyping
-                            ? 230
-                            : 50
-                          : isSearchTyping
-                          ? 620
-                          : 480
-                        : '100%',
+                    width: hasActiveMediaPill
+                      ? mediaPillExpanded
+                        ? isSearchTyping
+                          ? 230
+                          : 50
+                        : isSearchTyping
+                        ? 620
+                        : 480
+                      : '100%',
                   }}
                   transition={{
                     duration: isInitialMount ? 0 : 0.36,
                     ease: [0.16, 1, 0.3, 1],
                   }}
-                  className={`flex items-center justify-center shrink-0 will-change-[width] ${
-                    !(activeMedia && settings.showMediaPill) ? 'w-full max-w-2xl' : ''
+                  className={`flex items-center justify-center min-w-0 max-w-full will-change-[width] ${
+                    !hasActiveMediaPill ? 'w-full max-w-2xl shrink-0' : 'sm:shrink-0'
                   }`}
                 >
                   <SearchBar
@@ -328,11 +360,11 @@ export default function App() {
                     currentEngine={settings.searchEngine}
                     searchInNewTab={settings.searchInNewTab}
                     engines={settings.searchEngines}
-                    onEngineChange={(engine) => updateSettings({ searchEngine: engine })}
-                    onOpenSettings={() => setIsCustomizerOpen(true)}
-                    onUpdateEngines={(newEngines) => updateSettings({ searchEngines: newEngines })}
+                    onEngineChange={handleEngineChange}
+                    onOpenSettings={handleOpenSettings}
+                    onUpdateEngines={handleUpdateEngines}
                     className="px-0 w-full"
-                    isCollapsed={!!(activeMedia && settings.showMediaPill && isMediaPillHovered && !isSearchTyping)}
+                    isCollapsed={!!(hasActiveMediaPill && mediaPillExpanded && !isSearchTyping)}
                     onTypingChange={setIsSearchTyping}
                   />
                 </motion.div>
@@ -340,14 +372,14 @@ export default function App() {
 
               {/* Now Playing Media Pill */}
               <AnimatePresence>
-                {settings.showMediaPill && activeMedia && (
-                  <div className="shrink-0 relative z-30 flex items-center justify-center">
+                {hasActiveMediaPill && activeMedia && (
+                  <div className="shrink-0 max-w-full relative z-30 flex items-center justify-center">
                     <MediaPill
                       media={activeMedia}
                       hasSearchAdjacent={settings.showSearch}
                       autoExpandOnHover={settings.mediaPillHoverExpand}
                       showControls={settings.mediaPillShowControls}
-                      isExpanded={isMediaPillHovered}
+                      isExpanded={mediaPillExpanded}
                       onHoverChange={setIsMediaPillHovered}
                       onTogglePlayPause={togglePlayPause}
                       onToggleMute={toggleMute}
@@ -370,7 +402,7 @@ export default function App() {
             showTitles={settings.quickLinksShowTitle}
             styleMode={settings.quickLinksStyle ?? 'dock'}
             showBackground={settings.quickLinksBackground ?? true}
-            onUpdateLinks={(newLinks) => updateSettings({ quickLinks: newLinks })}
+            onUpdateLinks={handleUpdateLinks}
           />
 
           {/* Daily Inspirational Quotes */}
@@ -397,7 +429,7 @@ export default function App() {
         <button
           onClick={() => setIsCustomizerOpen(true)}
           title="Open UI Customizer"
-          className="p-2 sm:p-2.5 rounded-full text-white/35 hover:text-white hover:bg-neutral-950/35 hover:scale-110 active:scale-95 transition-all duration-300 group cursor-pointer drop-shadow-[0_1px_2px_rgba(0,0,0,0.4)]"
+          className="p-2 sm:p-2.5 rounded-full text-white/35 hover:text-white hover:bg-neutral-950/35 hover:scale-110 active:scale-95 transition-[color,background-color,transform,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group cursor-pointer drop-shadow-[0_1px_2px_rgba(0,0,0,0.4)]"
         >
           <Sliders className="w-4 h-4 transition-transform group-hover:rotate-45 duration-300" />
         </button>
@@ -411,6 +443,7 @@ export default function App() {
         settings={settings}
         onUpdate={(updated) => updateSettings(updated)}
         onReset={resetSettings}
+        autoUpdate={{ updateInfo, checkForUpdate, applyUpdate }}
       />
 
       {/* Auto-Update Notification Pill */}

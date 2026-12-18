@@ -25,7 +25,7 @@ export const MediaPill: React.FC<MediaPillProps> = ({
   hasSearchAdjacent,
   autoExpandOnHover = true,
   showControls = true,
-  isExpanded = false,
+  isExpanded,
   onHoverChange,
   onTogglePlayPause,
   onToggleMute,

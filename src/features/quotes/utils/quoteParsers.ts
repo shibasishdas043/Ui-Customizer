@@ -14,22 +14,15 @@ export function parseCustomQuotes(input: string): QuoteItem[] {
 
   const trimmed = input.trim()
 
-  // Try JSON parsing if input looks like an array
-  if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+  // Try JSON parsing if input looks like an array or object
+  if (
+    (trimmed.startsWith('[') && trimmed.endsWith(']')) ||
+    (trimmed.startsWith('{') && trimmed.endsWith('}'))
+  ) {
     try {
-      const parsed = JSON.parse(trimmed)
-      if (Array.isArray(parsed)) {
-        const items: QuoteItem[] = []
-        for (const item of parsed) {
-          if (!item) continue
-          const quote = (item.quote || item.content || item.text || '').toString().trim()
-          const author = (item.author || item.by || 'Anonymous').toString().trim()
-          if (quote) {
-            items.push({ quote, author })
-          }
-        }
-        if (items.length > 0) return items
-      }
+      const parsed: unknown = JSON.parse(trimmed)
+      const items = extractQuotesFromJson(parsed)
+      if (items.length > 0) return items
     } catch {
       // Fall through to line-by-line parsing
     }
@@ -39,42 +32,39 @@ export function parseCustomQuotes(input: string): QuoteItem[] {
   const results: QuoteItem[] = []
 
   for (const line of lines) {
-    // 1. Colon format: "Author: Quote"
-    if (line.includes(':')) {
-      const firstColon = line.indexOf(':')
-      const author = line.slice(0, firstColon).trim()
-      const quote = cleanQuoteText(line.slice(firstColon + 1).trim())
-      if (quote.length > 0) {
-        results.push({ quote, author: author || 'Anonymous' })
-        continue
-      }
-    }
-
-    // 2. Dash format: "Quote - Author" or "Quote — Author" or "Quote ~ Author"
+    // 1. Dash format: "Quote - Author" or "Quote — Author" or "Quote ~ Author" (check before colon so quotes containing colons stay intact)
     const dashMatch = line.match(/^(.*?)\s+[—–~-]\s+([^—–~-]+)$/)
     if (dashMatch) {
       const firstPart = cleanQuoteText(dashMatch[1].trim())
       const secondPart = cleanQuoteText(dashMatch[2].trim())
 
       if (firstPart && secondPart) {
-        // If first part is enclosed in quotation marks or longer than second, it's quote - author
         results.push({ quote: firstPart, author: secondPart })
         continue
       }
     }
 
-    // 3. CSV format: "Author, Quote" or "Author,Quote"
-    if (line.includes(',')) {
-      const firstComma = line.indexOf(',')
-      const author = line.slice(0, firstComma).trim()
-      const quote = cleanQuoteText(line.slice(firstComma + 1).trim())
-      if (quote.length > 0) {
-        results.push({ quote, author: author || 'Anonymous' })
-        continue
+    // 2. Colon format: "Author: Quote" (only short author-like prefix without leading quotes or timestamps like 9:30)
+    if (line.includes(':') && !/^[""'“]/.test(line)) {
+      const firstColon = line.indexOf(':')
+      const author = line.slice(0, firstColon).trim()
+      const afterColon = line.slice(firstColon + 1).trim()
+      const isTimestamp = /\d$/.test(author) && /^\d/.test(afterColon)
+      const looksLikeAuthor =
+        !isTimestamp &&
+        author.length > 0 &&
+        author.length <= 40 &&
+        !/[.!?,]/.test(author)
+      if (looksLikeAuthor) {
+        const quote = cleanQuoteText(afterColon)
+        if (quote.length > 0) {
+          results.push({ quote, author })
+          continue
+        }
       }
     }
 
-    // 4. Fallback: Entire line is the quote
+    // 3. Fallback: Entire line is the quote (avoid splitting plain quotes on commas)
     const cleanLine = cleanQuoteText(line)
     if (cleanLine.length > 0) {
       results.push({ quote: cleanLine, author: 'Anonymous' })
@@ -82,6 +72,37 @@ export function parseCustomQuotes(input: string): QuoteItem[] {
   }
 
   return results
+}
+
+function extractQuotesFromJson(data: unknown): QuoteItem[] {
+  const toItem = (raw: unknown): QuoteItem | null => {
+    if (typeof raw === 'string') {
+      const quote = cleanQuoteText(raw)
+      return quote ? { quote, author: 'Anonymous' } : null
+    }
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      const obj = raw as Record<string, unknown>
+      const quote = cleanQuoteText(String(obj.quote ?? obj.content ?? obj.text ?? '').trim())
+      const author = String(obj.author ?? obj.by ?? 'Anonymous').trim() || 'Anonymous'
+      return quote ? { quote, author } : null
+    }
+    return null
+  }
+
+  if (Array.isArray(data)) {
+    return data.map(toItem).filter((item): item is QuoteItem => item !== null)
+  }
+
+  if (data && typeof data === 'object') {
+    const obj = data as Record<string, unknown>
+    if (Array.isArray(obj.quotes)) {
+      return obj.quotes.map(toItem).filter((item): item is QuoteItem => item !== null)
+    }
+    const single = toItem(obj)
+    return single ? [single] : []
+  }
+
+  return []
 }
 
 /**
@@ -126,38 +147,46 @@ export function needsQuoteChange(frequency: QuoteFrequency = 'tabs', lastTimesta
 /**
  * Fetches quotes from Bonjourr Services API or custom URL with fallback support
  */
-export async function fetchQuotesFromApi(
+export async function fetchQuotesWithStatus(
   type: QuoteType = 'classic',
   lang: string = 'en',
   customUrl: string = '',
   signal?: AbortSignal,
-): Promise<QuoteItem[]> {
-  if (type === 'wisdom') {
-    return DEFAULT_QUOTES
+): Promise<{ items: QuoteItem[]; isFallback: boolean }> {
+  if (type === 'wisdom' || type === 'user') {
+    return { items: DEFAULT_QUOTES, isFallback: false }
   }
 
   // Handle Custom URL
   if (type === 'url') {
     if (!customUrl || !/^https?:\/\//i.test(customUrl)) {
-      return getFallbackQuotes('classic')
+      return { items: getFallbackQuotes('classic'), isFallback: true }
     }
     try {
       const res = await fetch(customUrl, { signal })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
 
       const contentType = res.headers.get('content-type') || ''
-      if (contentType.includes('application/json') || customUrl.endsWith('.json')) {
-        const json = await res.json()
-        const parsed = parseCustomQuotes(JSON.stringify(json))
-        return parsed.length > 0 ? parsed : getFallbackQuotes('classic')
+      let isJsonUrl = false
+      try {
+        isJsonUrl = new URL(customUrl).pathname.toLowerCase().endsWith('.json')
+      } catch {}
+
+      if (contentType.includes('application/json') || isJsonUrl) {
+        const json: unknown = await res.json()
+        const parsed = extractQuotesFromJson(json)
+        if (parsed.length > 0) return { items: parsed, isFallback: false }
+        return { items: getFallbackQuotes('classic'), isFallback: true }
       } else {
         const text = await res.text()
         const parsed = parseCustomQuotes(text)
-        return parsed.length > 0 ? parsed : getFallbackQuotes('classic')
+        if (parsed.length > 0) return { items: parsed, isFallback: false }
+        return { items: getFallbackQuotes('classic'), isFallback: true }
       }
     } catch (err) {
+      if (signal?.aborted) throw err
       console.warn('Failed to fetch quotes from custom URL:', err)
-      return getFallbackQuotes('classic')
+      return { items: getFallbackQuotes('classic'), isFallback: true }
     }
   }
 
@@ -177,16 +206,32 @@ export async function fetchQuotesFromApi(
 
     const data = await res.json()
     if (Array.isArray(data) && data.length > 0) {
-      const items: QuoteItem[] = data.map((item: { content?: string; quote?: string; author?: string }) => ({
-        quote: cleanQuoteText(item.content || item.quote || ''),
-        author: (item.author || 'Anonymous').trim(),
-      })).filter((item) => item.quote.length > 0)
+      const items: QuoteItem[] = data
+        .map((item: { content?: string; quote?: string; author?: string }) => ({
+          quote: cleanQuoteText(item.content || item.quote || ''),
+          author: (item.author || 'Anonymous').trim(),
+        }))
+        .filter((item) => item.quote.length > 0)
 
-      if (items.length > 0) return items
+      if (items.length > 0) return { items, isFallback: false }
     }
   } catch (err) {
+    if (signal?.aborted) throw err
     console.warn(`Quotes fetch failed for type "${type}", using offline fallback:`, err)
   }
 
-  return getFallbackQuotes(type)
+  return { items: getFallbackQuotes(type), isFallback: true }
+}
+
+/**
+ * Fetches quotes from Bonjourr Services API or custom URL with fallback support
+ */
+export async function fetchQuotesFromApi(
+  type: QuoteType = 'classic',
+  lang: string = 'en',
+  customUrl: string = '',
+  signal?: AbortSignal,
+): Promise<QuoteItem[]> {
+  const result = await fetchQuotesWithStatus(type, lang, customUrl, signal)
+  return result.items
 }

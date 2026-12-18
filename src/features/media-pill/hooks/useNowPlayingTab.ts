@@ -52,6 +52,21 @@ const EXCLUDED_COMM_DOMAINS = [
   'web.skype.com',
 ]
 
+function hostMatchesDomain(hostname: string, domain: string): boolean {
+  const h = hostname.toLowerCase()
+  const d = domain.toLowerCase()
+  return h === d || h.endsWith(`.${d}`)
+}
+
+function getParsedHostname(url?: string): string {
+  if (!url) return ''
+  try {
+    return new URL(url).hostname.toLowerCase()
+  } catch {
+    return ''
+  }
+}
+
 /**
  * Returns true if the URL belongs to an AI chatbot, meeting tool, or browser internal page.
  */
@@ -71,11 +86,14 @@ export function isExcludedNonMediaUrl(url?: string): boolean {
     return true
   }
 
-  if (EXCLUDED_AI_DOMAINS.some((domain) => lower.includes(domain))) {
+  const host = getParsedHostname(url)
+  if (!host) return false
+
+  if (EXCLUDED_AI_DOMAINS.some((domain) => hostMatchesDomain(host, domain))) {
     return true
   }
 
-  if (EXCLUDED_COMM_DOMAINS.some((domain) => lower.includes(domain))) {
+  if (EXCLUDED_COMM_DOMAINS.some((domain) => hostMatchesDomain(host, domain))) {
     return true
   }
 
@@ -110,19 +128,19 @@ export function isExcludedTab(tab?: ChromeTabInfo): boolean {
  * Recognizes all major audio/video services and falls back to 'generic' for arbitrary media playback.
  */
 export function getPlatformFromUrl(url?: string): MediaPlatform {
-  if (!url) return 'generic'
-  const lower = url.toLowerCase()
-  if (lower.includes('youtube.com') || lower.includes('youtu.be')) return 'youtube'
-  if (lower.includes('spotify.com')) return 'spotify'
-  if (lower.includes('soundcloud.com')) return 'soundcloud'
-  if (lower.includes('netflix.com')) return 'netflix'
-  if (lower.includes('music.apple.com')) return 'apple_music'
-  if (lower.includes('twitch.tv')) return 'twitch'
-  if (lower.includes('deezer.com')) return 'deezer'
-  if (lower.includes('tidal.com')) return 'tidal'
-  if (lower.includes('bandcamp.com')) return 'bandcamp'
-  if (lower.includes('music.amazon.')) return 'amazon_music'
-  if (lower.includes('vimeo.com')) return 'vimeo'
+  const host = getParsedHostname(url)
+  if (!host) return 'generic'
+  if (hostMatchesDomain(host, 'youtube.com') || hostMatchesDomain(host, 'youtu.be')) return 'youtube'
+  if (hostMatchesDomain(host, 'spotify.com')) return 'spotify'
+  if (hostMatchesDomain(host, 'soundcloud.com')) return 'soundcloud'
+  if (hostMatchesDomain(host, 'netflix.com')) return 'netflix'
+  if (hostMatchesDomain(host, 'music.apple.com')) return 'apple_music'
+  if (hostMatchesDomain(host, 'twitch.tv')) return 'twitch'
+  if (hostMatchesDomain(host, 'deezer.com')) return 'deezer'
+  if (hostMatchesDomain(host, 'tidal.com')) return 'tidal'
+  if (hostMatchesDomain(host, 'bandcamp.com')) return 'bandcamp'
+  if (/^(?:[^.]+\.)*music\.amazon\.[a-z.]+$/i.test(host)) return 'amazon_music'
+  if (hostMatchesDomain(host, 'vimeo.com')) return 'vimeo'
   return 'generic'
 }
 
@@ -133,13 +151,19 @@ export function isKnownMediaPlatform(url?: string): boolean {
 
 export function isYouTubeWatchUrl(url?: string): boolean {
   if (!url) return false
-  const lower = url.toLowerCase()
-  return (
-    lower.includes('/watch') ||
-    lower.includes('/shorts/') ||
-    lower.includes('/embed/') ||
-    lower.includes('music.youtube.com')
-  )
+  try {
+    const parsed = new URL(url)
+    const host = parsed.hostname.toLowerCase()
+    if (hostMatchesDomain(host, 'youtu.be')) {
+      return parsed.pathname.replace(/^\//, '').length >= 11
+    }
+    if (!hostMatchesDomain(host, 'youtube.com')) return false
+    if (host === 'music.youtube.com') return true
+    const path = parsed.pathname.toLowerCase()
+    return path.includes('/watch') || path.includes('/shorts/') || path.includes('/embed/')
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -180,7 +204,8 @@ export function getYouTubeThumbnail(url?: string): string | undefined {
   try {
     const parsed = new URL(url)
     let videoId: string | null = null
-    if (parsed.hostname.includes('youtube.com')) {
+    const host = parsed.hostname.toLowerCase()
+    if (hostMatchesDomain(host, 'youtube.com')) {
       if (parsed.pathname.startsWith('/shorts/')) {
         videoId = parsed.pathname.replace('/shorts/', '').split('/')[0].split('?')[0]
       } else if (parsed.pathname.startsWith('/embed/')) {
@@ -188,7 +213,7 @@ export function getYouTubeThumbnail(url?: string): string | undefined {
       } else {
         videoId = parsed.searchParams.get('v')
       }
-    } else if (parsed.hostname.includes('youtu.be')) {
+    } else if (hostMatchesDomain(host, 'youtu.be')) {
       videoId = parsed.pathname.replace(/^\//, '').split('?')[0]
     }
     if (videoId && /^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
@@ -252,8 +277,8 @@ function fetchTabMediaMetadata(
                 if (ms.metadata.artwork && ms.metadata.artwork.length > 0) {
                   const artList = Array.from(ms.metadata.artwork)
                   const bestArt = artList.sort((a, b) => {
-                    const sA = parseInt(a.sizes?.split('x')[0] || '0', 10)
-                    const sB = parseInt(b.sizes?.split('x')[0] || '0', 10)
+                    const sA = Number.parseInt(a.sizes?.split('x')[0] || '0', 10) || 0
+                    const sB = Number.parseInt(b.sizes?.split('x')[0] || '0', 10) || 0
                     return sB - sA
                   })[0]
                   if (bestArt?.src) artwork = bestArt.src
@@ -262,6 +287,7 @@ function fetchTabMediaMetadata(
             }
 
             // 2. YouTube Player & Real-time DOM check
+            let resolvedMutedFromPlayer = false
             const ytPlayer = (document.getElementById('movie_player') as any)
             if (ytPlayer && typeof ytPlayer.getPlayerState === 'function') {
               const state = ytPlayer.getPlayerState()
@@ -273,7 +299,8 @@ function fetchTabMediaMetadata(
                 hasMedia = true
               }
               if (typeof ytPlayer.isMuted === 'function') {
-                isMuted = ytPlayer.isMuted()
+                isMuted = Boolean(ytPlayer.isMuted())
+                resolvedMutedFromPlayer = true
               }
 
               // Live DOM title for YouTube (updates immediately on SPA navigation)
@@ -377,7 +404,7 @@ function fetchTabMediaMetadata(
                 if (!artwork && (activeEl as HTMLVideoElement).poster) {
                   artwork = (activeEl as HTMLVideoElement).poster
                 }
-              } else {
+              } else if (!resolvedMutedFromPlayer) {
                 const first = mediaElements[0]
                 if (first && (first.muted || first.volume === 0)) {
                   isMuted = true
@@ -464,6 +491,15 @@ function purgeMediaStorage() {
 export function useNowPlayingTab(enabled: boolean = true) {
   const isExtensionEnv = typeof chrome !== 'undefined' && !!chrome.tabs && !!chrome.tabs.query
   const lastFetchRef = useRef<{ tabId: number; time: number; meta: TabMediaMetadata } | null>(null)
+  const inspectSeqRef = useRef(0)
+  const isMountedRef = useRef(true)
+
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+    }
+  }, [])
 
   const activeTabIdRef = useRef<number | null>(
     (() => {
@@ -656,7 +692,15 @@ export function useNowPlayingTab(enabled: boolean = true) {
         return
       }
 
+      const requestSeq = ++inspectSeqRef.current
       fetchTabMediaMetadata(tabId, (meta) => {
+        if (
+          !isMountedRef.current ||
+          inspectSeqRef.current !== requestSeq ||
+          activeTabIdRef.current !== tabId
+        ) {
+          return
+        }
         lastFetchRef.current = { tabId, time: Date.now(), meta }
         applyMetadata(meta)
       })
@@ -718,7 +762,13 @@ export function useNowPlayingTab(enabled: boolean = true) {
   )
 
   useEffect(() => {
-    if (!enabled || !isExtensionEnv) return
+    if (!enabled || !isExtensionEnv) {
+      if (!enabled) {
+        const clearTimer = setTimeout(() => clearActiveMedia(), 0)
+        return () => clearTimeout(clearTimer)
+      }
+      return
+    }
 
     // Immediately trigger a force scan on mount to eliminate frozen titles on opening a new tab
     scanTabs(true)
@@ -758,9 +808,10 @@ export function useNowPlayingTab(enabled: boolean = true) {
 
       if (
         changeInfo.audible !== undefined ||
-        changeInfo.title !== undefined ||
-        changeInfo.url !== undefined ||
-        changeInfo.mutedInfo !== undefined
+        (activeTabIdRef.current === tabId &&
+          (changeInfo.title !== undefined ||
+            changeInfo.url !== undefined ||
+            changeInfo.mutedInfo !== undefined))
       ) {
         scanTabs(true)
       }
@@ -839,13 +890,16 @@ export function useNowPlayingTab(enabled: boolean = true) {
     }
 
     // Optimistically toggle state immediately for instant UI feedback
+    const targetTabId = activeMedia.tabId
     const nextPlaying = !activeMedia.isPlaying
-    setActiveMedia((prev) => (prev ? { ...prev, isPlaying: nextPlaying } : null))
+    setActiveMedia((prev) =>
+      prev && prev.tabId === targetTabId ? { ...prev, isPlaying: nextPlaying } : prev,
+    )
 
     try {
       if (chrome.scripting?.executeScript) {
         await chrome.scripting.executeScript({
-          target: { tabId: activeMedia.tabId },
+          target: { tabId: targetTabId },
           func: () => {
             // 1. YouTube Player API
             const ytPlayer = (document.getElementById('movie_player') as any)
@@ -909,13 +963,15 @@ export function useNowPlayingTab(enabled: boolean = true) {
         })
       }
     } catch {
-      // Revert optimistic toggle if injection fails
-      setActiveMedia((prev) => (prev ? { ...prev, isPlaying: !nextPlaying } : null))
+      // Revert optimistic toggle only if the same tab is still active
+      setActiveMedia((prev) =>
+        prev && prev.tabId === targetTabId ? { ...prev, isPlaying: !nextPlaying } : prev,
+      )
     }
   }, [activeMedia, isExtensionEnv])
 
   // Universal Media Control: Toggle Mute on the target tab
-  const toggleMute = useCallback(() => {
+  const toggleMute = useCallback(async () => {
     if (!activeMedia) return
     lastFetchRef.current = null
 
@@ -924,19 +980,24 @@ export function useNowPlayingTab(enabled: boolean = true) {
       return
     }
 
+    const targetTabId = activeMedia.tabId
     const nextMuted = !activeMedia.isMuted
-    setActiveMedia((prev) => (prev ? { ...prev, isMuted: nextMuted } : null))
+    setActiveMedia((prev) =>
+      prev && prev.tabId === targetTabId ? { ...prev, isMuted: nextMuted } : prev,
+    )
 
     try {
-      chrome.tabs.update(activeMedia.tabId, { muted: nextMuted }, () => {
+      chrome.tabs.update(targetTabId, { muted: nextMuted }, () => {
         if (chrome.runtime?.lastError) {
-          // Tab may have been closed
+          setActiveMedia((prev) =>
+            prev && prev.tabId === targetTabId ? { ...prev, isMuted: !nextMuted } : prev,
+          )
         }
       })
 
       if (chrome.scripting?.executeScript) {
-        chrome.scripting.executeScript({
-          target: { tabId: activeMedia.tabId },
+        await chrome.scripting.executeScript({
+          target: { tabId: targetTabId },
           func: (mutedVal: boolean) => {
             // YouTube
             const ytPlayer = (document.getElementById('movie_player') as any)
@@ -960,8 +1021,10 @@ export function useNowPlayingTab(enabled: boolean = true) {
         })
       }
     } catch {
-      // Revert on error
-      setActiveMedia((prev) => (prev ? { ...prev, isMuted: !nextMuted } : null))
+      // Revert only if same tab is still active
+      setActiveMedia((prev) =>
+        prev && prev.tabId === targetTabId ? { ...prev, isMuted: !nextMuted } : prev,
+      )
     }
   }, [activeMedia, isExtensionEnv])
 
@@ -971,9 +1034,9 @@ export function useNowPlayingTab(enabled: boolean = true) {
     try {
       chrome.tabs.get(activeMedia.tabId, (tab?: ChromeTabInfo) => {
         if (chrome.runtime?.lastError || !tab) return
-        chrome.tabs.update(activeMedia.tabId, { active: true })
+        Promise.resolve(chrome.tabs.update(activeMedia.tabId, { active: true })).catch(() => {})
         if (tab.windowId) {
-          chrome.windows.update(tab.windowId, { focused: true })
+          Promise.resolve(chrome.windows.update(tab.windowId, { focused: true })).catch(() => {})
         }
       })
     } catch {

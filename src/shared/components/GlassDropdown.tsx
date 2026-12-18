@@ -59,9 +59,25 @@ export function GlassDropdown<T extends string | number = string>({
   const selectedIndex = options.findIndex((opt) => opt.value === value)
   const selectedOption = selectedIndex >= 0 ? options[selectedIndex] : undefined
 
+  const findNextEnabledIndex = useCallback(
+    (startIndex: number, step: 1 | -1): number => {
+      if (options.length === 0) return -1
+      for (let i = 0; i < options.length; i++) {
+        const idx = (startIndex + step * i + options.length) % options.length
+        if (!options[idx]?.disabled) return idx
+      }
+      return -1
+    },
+    [options]
+  )
+
   const openDropdown = useCallback(() => {
     if (disabled) return
-    setFocusedIndex(selectedIndex >= 0 ? selectedIndex : 0)
+    const initialIdx =
+      selectedIndex >= 0 && !options[selectedIndex]?.disabled
+        ? selectedIndex
+        : findNextEnabledIndex(0, 1)
+    setFocusedIndex(initialIdx)
     if (direction === 'up' || direction === 'down') {
       setCalculatedDirection(direction)
     } else if (triggerRef.current) {
@@ -71,7 +87,7 @@ export function GlassDropdown<T extends string | number = string>({
       setCalculatedDirection(spaceBelow < 260 && spaceAbove > spaceBelow ? 'up' : 'down')
     }
     setIsOpen(true)
-  }, [disabled, selectedIndex, direction])
+  }, [disabled, selectedIndex, options, findNextEnabledIndex, direction])
 
   const closeDropdown = useCallback(() => {
     setIsOpen(false)
@@ -120,8 +136,8 @@ export function GlassDropdown<T extends string | number = string>({
         e.preventDefault()
         if (!isOpen) {
           openDropdown()
-        } else {
-          setFocusedIndex((prev) => (prev + 1 >= options.length ? 0 : prev + 1))
+        } else if (options.length > 0) {
+          setFocusedIndex((prev) => findNextEnabledIndex(prev < 0 ? 0 : prev + 1, 1))
         }
         break
       }
@@ -129,8 +145,10 @@ export function GlassDropdown<T extends string | number = string>({
         e.preventDefault()
         if (!isOpen) {
           openDropdown()
-        } else {
-          setFocusedIndex((prev) => (prev - 1 < 0 ? options.length - 1 : prev - 1))
+        } else if (options.length > 0) {
+          setFocusedIndex((prev) =>
+            findNextEnabledIndex(prev < 0 ? options.length - 1 : prev - 1, -1)
+          )
         }
         break
       }
@@ -147,6 +165,8 @@ export function GlassDropdown<T extends string | number = string>({
       case 'Escape': {
         if (isOpen) {
           e.preventDefault()
+          e.stopPropagation()
+          e.nativeEvent.stopImmediatePropagation()
           closeDropdown()
           triggerRef.current?.focus()
         }
@@ -192,7 +212,7 @@ export function GlassDropdown<T extends string | number = string>({
         onClick={toggleDropdown}
         className={`glass-dropdown-trigger ${
           size === 'sm' ? 'h-8.5 px-3 rounded-xl' : 'h-10 px-3.5 rounded-xl'
-        } w-full flex items-center justify-between text-xs font-semibold cursor-pointer transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] border-0 outline-none ring-0 shadow-[0_1px_3px_rgba(20,20,19,0.08)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] ${
+        } w-full flex items-center justify-between text-xs font-semibold cursor-pointer transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] border-0 outline-none ring-0 shadow-[0_1px_3px_rgba(20,20,19,0.08)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] ${
           isOpen
             ? 'bg-[#fcfbf9] text-[#141413] dark:bg-[#35312b] dark:text-[#faf9f5]'
             : 'bg-white hover:bg-[#faf9f5] text-[#141413] dark:bg-[#2b2824] dark:hover:bg-[#35312b] dark:text-[#faf9f5]'
@@ -240,13 +260,14 @@ export function GlassDropdown<T extends string | number = string>({
               opacity: 1,
               y: 0,
               scale: 1,
+              transition: { duration: 0.24, ease: [0.16, 1, 0.3, 1] },
             }}
             exit={{
               opacity: 0,
               y: isUpward ? 4 : -4,
               scale: 0.97,
+              transition: { duration: 0.16, ease: [0.4, 0, 1, 1] },
             }}
-            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
             style={{ transformOrigin: isUpward ? 'bottom' : 'top' }}
             className={`glass-dropdown-menu absolute z-50 ${
               align === 'right' ? 'right-0 min-w-full w-56 sm:w-64' : 'left-0 w-full'
@@ -282,7 +303,7 @@ export function GlassDropdown<T extends string | number = string>({
                     disabled={option.disabled}
                     onClick={() => !option.disabled && handleSelect(option.value)}
                     onMouseEnter={() => setFocusedIndex(idx)}
-                    className={`w-full flex items-center justify-between px-2.5 py-2 text-xs font-medium text-left transition-colors cursor-pointer rounded-xl border-0 outline-none ${
+                    className={`w-full flex items-center justify-between px-2.5 py-2 text-xs font-medium text-left transition-[background-color,color,box-shadow] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer rounded-xl border-0 outline-none ${
                       isSelected
                         ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)] font-semibold shadow-xs'
                         : isFocused

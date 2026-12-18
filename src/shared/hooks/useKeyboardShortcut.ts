@@ -3,7 +3,7 @@ import { useEffect } from 'react'
 export function useKeyboardShortcut(key: string, callback: (e: KeyboardEvent) => void) {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() === key.toLowerCase()) {
+      if (event.key?.toLowerCase() === key.toLowerCase()) {
         callback(event)
       }
     }

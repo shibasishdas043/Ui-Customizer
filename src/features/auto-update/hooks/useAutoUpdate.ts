@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import {
   getLastCheckTime,
+  getLastCheckTimeAsync,
   setLastCheckTime,
   shouldCheckForUpdate,
   requestChromeUpdateCheck,
@@ -20,12 +21,29 @@ export function useAutoUpdate() {
   }))
 
   const isCheckingRef = useRef(false)
+  const hasUpdateRef = useRef(false)
+
+  // Hydrate lastCheckedTime from chrome.storage.local when available
+  useEffect(() => {
+    let active = true
+    getLastCheckTimeAsync().then((ts) => {
+      if (active && ts > 0) {
+        setUpdateInfo((prev) =>
+          ts > prev.lastCheckedTime ? { ...prev, lastCheckedTime: ts } : prev,
+        )
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [])
 
   // 1. Listen for Chrome's onUpdateAvailable event (fired when Chrome completes downloading an update)
   useEffect(() => {
     if (typeof chrome === 'undefined' || !chrome.runtime?.onUpdateAvailable) return
 
     const handleUpdateAvailable = (details: { version: string }) => {
+      hasUpdateRef.current = true
       setUpdateInfo((prev) => ({
         ...prev,
         status: 'update_available',
@@ -45,61 +63,73 @@ export function useAutoUpdate() {
   }, [])
 
   // 2. Perform an update check (either triggered manually or by daily scheduler)
-  const checkForUpdate = useCallback(async (_force = false) => {
-    if (isCheckingRef.current) return
+  const checkForUpdate = useCallback(async (force = false) => {
+    if (isCheckingRef.current || hasUpdateRef.current) return
+    if (!force && !shouldCheckForUpdate(false)) return
     isCheckingRef.current = true
 
-    setUpdateInfo((prev) => ({ ...prev, status: 'checking', error: undefined }))
+    setUpdateInfo((prev) =>
+      prev.status === 'update_available' ? prev : { ...prev, status: 'checking', error: undefined },
+    )
 
-    const result = await requestChromeUpdateCheck()
-    const now = Date.now()
-    setLastCheckTime(now)
+    try {
+      const result = await requestChromeUpdateCheck()
+      const now = Date.now()
 
-    if (result.status === 'update_available') {
-      setUpdateInfo((prev) => ({
-        ...prev,
-        status: 'update_available',
-        availableVersion: result.version,
-        lastCheckedTime: now,
-      }))
-    } else if (result.status === 'throttled') {
-      setUpdateInfo((prev) => ({
-        ...prev,
-        status: 'throttled',
-        lastCheckedTime: now,
-      }))
-    } else if (result.status === 'error') {
-      setUpdateInfo((prev) => ({
-        ...prev,
-        status: 'error',
-        error: result.error,
-        lastCheckedTime: now,
-      }))
-    } else {
-      setUpdateInfo((prev) => ({
-        ...prev,
-        status: 'up_to_date',
-        lastCheckedTime: now,
-      }))
+      if (result.status === 'update_available') {
+        hasUpdateRef.current = true
+        setLastCheckTime(now)
+        setUpdateInfo((prev) => ({
+          ...prev,
+          status: 'update_available',
+          availableVersion: result.version,
+          lastCheckedTime: now,
+        }))
+      } else if (result.status === 'no_update') {
+        setLastCheckTime(now)
+        setUpdateInfo((prev) =>
+          prev.status === 'update_available'
+            ? prev
+            : { ...prev, status: 'up_to_date', lastCheckedTime: now },
+        )
+      } else if (result.status === 'throttled') {
+        setUpdateInfo((prev) =>
+          prev.status === 'update_available' ? prev : { ...prev, status: 'throttled' },
+        )
+      } else if (result.status === 'unsupported') {
+        setUpdateInfo((prev) =>
+          prev.status === 'update_available' ? prev : { ...prev, status: 'unsupported' },
+        )
+      } else {
+        setUpdateInfo((prev) =>
+          prev.status === 'update_available'
+            ? prev
+            : { ...prev, status: 'error', error: result.error },
+        )
+      }
+    } finally {
+      isCheckingRef.current = false
     }
-
-    isCheckingRef.current = false
   }, [])
 
-  // 3. Once-in-a-day automatic check on initial tab mount
+  // 3. Once-in-a-day automatic check on initial tab mount (extension only)
   useEffect(() => {
+    if (!isExtensionRuntime()) return
     if (shouldCheckForUpdate(false)) {
-      // Delay slightly (3s) after tab mount so initial startpage render is completely prioritized
       const timer = setTimeout(() => {
-        checkForUpdate(false)
+        void checkForUpdate(false)
       }, 3000)
       return () => clearTimeout(timer)
     }
   }, [checkForUpdate])
 
+  const triggerManualCheck = useCallback(() => {
+    void checkForUpdate(true)
+  }, [checkForUpdate])
+
   return {
     updateInfo,
-    checkForUpdate: () => checkForUpdate(true),
+    checkForUpdate: triggerManualCheck,
     applyUpdate,
   }
 }

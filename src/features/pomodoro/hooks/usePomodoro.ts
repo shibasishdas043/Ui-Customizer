@@ -4,7 +4,8 @@ import type { PomodoroConfig, PomodoroMode } from '../types'
 // Web Audio chime generator (works offline without external asset dependencies)
 function playChime() {
   try {
-    const ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+    const ctx = new AudioCtx()
     const osc = ctx.createOscillator()
     const gain = ctx.createGain()
     osc.type = 'sine'
@@ -14,6 +15,9 @@ function playChime() {
     gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.8)
     osc.connect(gain)
     gain.connect(ctx.destination)
+    osc.onended = () => {
+      ctx.close().catch(() => {})
+    }
     osc.start()
     osc.stop(ctx.currentTime + 0.8)
   } catch (e) {
@@ -21,58 +25,90 @@ function playChime() {
   }
 }
 
+function getDurationSeconds(mode: PomodoroMode, config: PomodoroConfig): number {
+  if (mode === 'work') return config.workDuration * 60
+  if (mode === 'break') return config.breakDuration * 60
+  return 15 * 60
+}
+
 export function usePomodoro(config: PomodoroConfig) {
   const [mode, setMode] = useState<PomodoroMode>('work')
   const [timeLeft, setTimeLeft] = useState(config.workDuration * 60)
   const [isRunning, setIsRunning] = useState(false)
+  const endTimeRef = useRef<number | null>(null)
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const timeLeftRef = useRef(timeLeft)
+  const configRef = useRef(config)
+
+  useEffect(() => {
+    timeLeftRef.current = timeLeft
+  }, [timeLeft])
+
+  useEffect(() => {
+    configRef.current = config
+  }, [config])
 
   const switchMode = useCallback(
     (newMode: PomodoroMode) => {
+      endTimeRef.current = null
       setIsRunning(false)
       setMode(newMode)
-      if (newMode === 'work') {
-        setTimeLeft(config.workDuration * 60)
-      } else if (newMode === 'break') {
-        setTimeLeft(config.breakDuration * 60)
-      } else {
-        setTimeLeft(15 * 60)
-      }
+      setTimeLeft(getDurationSeconds(newMode, configRef.current))
     },
-    [config.workDuration, config.breakDuration],
+    [],
   )
 
+  // Keep stopped timer in sync when durations change in settings
   useEffect(() => {
-    if (isRunning) {
-      timerRef.current = setInterval(() => {
-        setTimeLeft((prev) => {
-          if (prev <= 1) {
-            if (config.soundEnabled) {
-              playChime()
-            }
-            setIsRunning(false)
-            if (mode === 'work') {
-              switchMode('break')
-            } else {
-              switchMode('work')
-            }
-            return 0
-          }
-          return prev - 1
-        })
-      }, 1000)
-    } else if (timerRef.current) {
-      clearInterval(timerRef.current)
+    if (!isRunning) {
+      const nextSeconds = getDurationSeconds(mode, configRef.current)
+      const syncTimer = setTimeout(() => setTimeLeft(nextSeconds), 0)
+      return () => clearTimeout(syncTimer)
     }
+  }, [isRunning, mode, config.workDuration, config.breakDuration])
+
+  // Wall-clock deadline tracking prevents background tab throttling drift
+  useEffect(() => {
+    if (!isRunning) {
+      endTimeRef.current = null
+      if (timerRef.current) clearInterval(timerRef.current)
+      return
+    }
+
+    if (endTimeRef.current === null) {
+      endTimeRef.current = Date.now() + timeLeftRef.current * 1000
+    }
+
+    const tick = () => {
+      if (endTimeRef.current === null) return
+      const remaining = Math.max(0, Math.ceil((endTimeRef.current - Date.now()) / 1000))
+      if (remaining <= 0) {
+        endTimeRef.current = null
+        if (timerRef.current) clearInterval(timerRef.current)
+        if (configRef.current.soundEnabled) playChime()
+        const nextMode: PomodoroMode = mode === 'work' ? 'break' : 'work'
+        setIsRunning(false)
+        setMode(nextMode)
+        setTimeLeft(getDurationSeconds(nextMode, configRef.current))
+        return
+      }
+      setTimeLeft(remaining)
+    }
+
+    timerRef.current = setInterval(tick, 500)
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') tick()
+    }
+    document.addEventListener('visibilitychange', handleVisibility)
 
     return () => {
       if (timerRef.current) clearInterval(timerRef.current)
+      document.removeEventListener('visibilitychange', handleVisibility)
     }
-  }, [isRunning, mode, config.soundEnabled, switchMode])
+  }, [isRunning, mode])
 
-  const togglePlay = () => setIsRunning(!isRunning)
+  const togglePlay = () => setIsRunning((prev) => !prev)
   const resetTimer = () => {
-    setIsRunning(false)
     switchMode(mode)
   }
 

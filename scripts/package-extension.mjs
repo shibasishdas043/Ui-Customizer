@@ -84,6 +84,24 @@ function validateManifest(distDir) {
     }
   }
 
+  // Verify action.default_icon files exist
+  if (manifest.action?.default_icon) {
+    for (const [size, iconRelPath] of Object.entries(manifest.action.default_icon)) {
+      const fullIconPath = path.join(distDir, iconRelPath)
+      if (!fs.existsSync(fullIconPath)) {
+        throw new Error(`Action icon specified in manifest not found: ${iconRelPath} (${size}x${size})`)
+      }
+    }
+  }
+
+  // Verify newtab override file exists
+  if (manifest.chrome_url_overrides?.newtab) {
+    const newtabPath = path.join(distDir, manifest.chrome_url_overrides.newtab)
+    if (!fs.existsSync(newtabPath)) {
+      throw new Error(`New tab override specified in manifest not found: ${manifest.chrome_url_overrides.newtab}`)
+    }
+  }
+
   console.log('✅ Manifest V3 validated successfully (100% Chrome Web Store compliant).')
   return manifest
 }
@@ -95,6 +113,9 @@ function buildZipArchive() {
 
   const _manifest = validateManifest(DIST_DIR)
   const files = getAllFiles(DIST_DIR)
+  if (files.length === 0) {
+    throw new Error('dist/ directory is empty. Run "npm run build" before packaging.')
+  }
   console.log(`📁 Bundling ${files.length} production files into ${path.basename(OUTPUT_ZIP)}...`)
 
   const localHeaders = []
@@ -135,7 +156,7 @@ function buildZipArchive() {
     // Central directory header (46 bytes + name)
     const centralHeader = Buffer.alloc(46 + nameBuffer.length)
     centralHeader.writeUInt32LE(0x02014b50, 0) // signature
-    centralHeader.writeUInt16LE(20, 4)         // version made by
+    centralHeader.writeUInt16LE(0x0314, 4)     // version made by (Unix, v2.0)
     centralHeader.writeUInt16LE(20, 6)         // version needed
     centralHeader.writeUInt16LE(0x0800, 8)     // flags (UTF-8)
     centralHeader.writeUInt16LE(8, 10)         // compression method

@@ -17,9 +17,10 @@ export const PomodoroWidget: React.FC<PomodoroWidgetProps> = ({ config }) => {
 
   return (
     <div className="fixed bottom-6 left-6 z-40 select-none">
-      <AnimatePresence>
+      <AnimatePresence mode="wait">
         {isOpen ? (
           <motion.div
+            key="pomodoro-panel"
             initial={{ opacity: 0, y: 16, scale: 0.92 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 16, scale: 0.92 }}
@@ -46,7 +47,7 @@ export const PomodoroWidget: React.FC<PomodoroWidgetProps> = ({ config }) => {
               <button
                 type="button"
                 onClick={() => switchMode('work')}
-                className={`flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                className={`flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-medium transition-[background-color,color] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer ${
                   mode === 'work'
                     ? 'bg-rose-500/20 text-rose-300 font-semibold'
                     : 'text-slate-400 hover:text-slate-200'
@@ -58,7 +59,7 @@ export const PomodoroWidget: React.FC<PomodoroWidgetProps> = ({ config }) => {
               <button
                 type="button"
                 onClick={() => switchMode('break')}
-                className={`flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                className={`flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-medium transition-[background-color,color] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer ${
                   mode === 'break'
                     ? 'bg-emerald-500/20 text-emerald-300 font-semibold'
                     : 'text-slate-400 hover:text-slate-200'
@@ -79,7 +80,7 @@ export const PomodoroWidget: React.FC<PomodoroWidgetProps> = ({ config }) => {
               <button
                 type="button"
                 onClick={togglePlay}
-                className={`p-3 rounded-xl flex items-center justify-center text-white shadow-lg transition-all cursor-pointer ${
+                className={`p-3 rounded-xl flex items-center justify-center text-white shadow-lg transition-[background-color,box-shadow,transform] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer ${
                   isRunning
                     ? 'bg-amber-600 hover:bg-amber-500 shadow-amber-600/30'
                     : 'bg-rose-600 hover:bg-rose-500 shadow-rose-600/30'
@@ -91,7 +92,7 @@ export const PomodoroWidget: React.FC<PomodoroWidgetProps> = ({ config }) => {
               <button
                 type="button"
                 onClick={resetTimer}
-                className="p-3 rounded-xl glass-card text-slate-300 hover:text-white transition-all cursor-pointer"
+                className="p-3 rounded-xl glass-card text-slate-300 hover:text-white transition-[background-color,color,transform] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer"
                 title="Reset Timer"
               >
                 <RotateCcw className="w-4 h-4" />
@@ -100,6 +101,7 @@ export const PomodoroWidget: React.FC<PomodoroWidgetProps> = ({ config }) => {
           </motion.div>
         ) : (
           <motion.button
+            key="pomodoro-trigger"
             whileHover={{ scale: 1.08, y: -2 }}
             whileTap={{ scale: 0.95 }}
             onClick={() => setIsOpen(true)}

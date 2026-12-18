@@ -26,8 +26,9 @@ float hash(vec3 p3) {
 }
 
 float smin(float a, float b, float k) {
-  float r = exp2(-a / k) + exp2(-b / k);
-  return -k * log2(r);
+  float m = min(a, b);
+  float r = exp2(-(a - m) / k) + exp2(-(b - m) / k);
+  return m - k * log2(r);
 }
 
 float sinlerp(float a, float b, float w) {
@@ -133,7 +134,7 @@ void main() {
   float shimmer = vn(p + dir * (t * spd * 0.5), 60.0, 12.0) * uShimmer * (1.0 - reveal * 0.75);
   float lit = clamp(band - shimmer, 0.0, 1.0);
   float glow = pow(lit, uSharpness) * uGlow * (1.0 + reveal * 0.25);
-  float core = uLine > 0.0 ? smoothstep(uLine + 0.75, uLine - 0.75, pixels) * max(smoothstep(0.08, 0.6, glow), reveal) : 0.0;
+  float core = uLine > 0.0 ? (1.0 - smoothstep(uLine - 0.75, uLine + 0.75, pixels)) * max(smoothstep(0.08, 0.6, glow), reveal) : 0.0;
   float shine = clamp(glow, 0.0, 1.0);
   float energy = max(shine * shine, core * 0.85) * uReveal;
 
@@ -174,7 +175,12 @@ const link = (gl: WebGL2RenderingContext): LinkedProgram | null => {
   const vertex = compile(gl, gl.VERTEX_SHADER, VERTEX)
   const fragment = compile(gl, gl.FRAGMENT_SHADER, FRAGMENT)
   const program = gl.createProgram()
-  if (!vertex || !fragment || !program) return null
+  if (!vertex || !fragment || !program) {
+    if (vertex) gl.deleteShader(vertex)
+    if (fragment) gl.deleteShader(fragment)
+    if (program) gl.deleteProgram(program)
+    return null
+  }
   gl.attachShader(program, vertex)
   gl.attachShader(program, fragment)
   gl.bindAttribLocation(program, 0, 'aPosition')
@@ -429,6 +435,7 @@ export const FluxLines: React.FC<FluxLinesProps> = ({
     }
 
     const onPointerMove = (event: PointerEvent) => {
+      if (!settingsRef.current.mouseInteraction && magnet.active <= 0.001) return
       const wasInside = pointer.inside
       locate(event)
       if (pointer.inside && !wasInside && magnet.active < 0.05) {
@@ -439,7 +446,11 @@ export const FluxLines: React.FC<FluxLinesProps> = ({
     }
 
     const onPointerDown = (event: PointerEvent) => {
-      onPointerMove(event)
+      if (!settingsRef.current.mouseInteraction && !settingsRef.current.clickSwirl) return
+      locate(event)
+      if (settingsRef.current.mouseInteraction) {
+        wake()
+      }
       if (!pointer.inside || !settingsRef.current.clickSwirl || reduce) return
       swirl.x = pointer.x
       swirl.y = pointer.y
@@ -504,7 +515,6 @@ export const FluxLines: React.FC<FluxLinesProps> = ({
       gl.deleteProgram(program.program)
       gl.deleteBuffer(buffer)
       gl.deleteVertexArray(vao)
-      gl.getExtension('WEBGL_lose_context')?.loseContext()
     }
   }, [])
 

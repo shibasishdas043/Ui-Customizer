@@ -22,6 +22,18 @@ export function blobToDataUrl(blob: Blob): Promise<string> {
 /**
  * Downloads any remote image through an HTML5 canvas and converts it into a permanent Base64 PNG Data URL.
  */
+const FAVICON_FETCH_TIMEOUT_MS = 4500
+
+async function fetchWithTimeout(url: string, init?: RequestInit, timeoutMs = FAVICON_FETCH_TIMEOUT_MS): Promise<Response> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    return await fetch(url, { ...init, signal: controller.signal })
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export function convertImageUrlToDataUrl(imageUrl: string): Promise<string> {
   return new Promise((resolve, reject) => {
     if (imageUrl.startsWith('data:')) {
@@ -31,11 +43,18 @@ export function convertImageUrlToDataUrl(imageUrl: string): Promise<string> {
 
     const img = new Image()
     img.crossOrigin = 'anonymous'
+    const timeoutId = setTimeout(() => {
+      img.src = ''
+      reject(new Error(`Timed out loading image from ${imageUrl}`))
+    }, FAVICON_FETCH_TIMEOUT_MS)
 
     img.onload = () => {
+      clearTimeout(timeoutId)
       try {
         const canvas = document.createElement('canvas')
-        const size = Math.min(Math.max(img.naturalWidth || 64, img.naturalHeight || 64, 64), 128)
+        const natW = img.naturalWidth || 64
+        const natH = img.naturalHeight || 64
+        const size = Math.min(Math.max(natW, natH, 64), 128)
         canvas.width = size
         canvas.height = size
         const ctx = canvas.getContext('2d')
@@ -43,7 +62,12 @@ export function convertImageUrlToDataUrl(imageUrl: string): Promise<string> {
           reject(new Error('Canvas context unavailable'))
           return
         }
-        ctx.drawImage(img, 0, 0, size, size)
+        const scale = Math.min(size / natW, size / natH)
+        const drawW = natW * scale
+        const drawH = natH * scale
+        const dx = (size - drawW) / 2
+        const dy = (size - drawH) / 2
+        ctx.drawImage(img, dx, dy, drawW, drawH)
         const dataUrl = canvas.toDataURL('image/png')
         resolve(dataUrl)
       } catch (err) {
@@ -52,6 +76,7 @@ export function convertImageUrlToDataUrl(imageUrl: string): Promise<string> {
     }
 
     img.onerror = () => {
+      clearTimeout(timeoutId)
       reject(new Error(`Failed to load image from ${imageUrl}`))
     }
 
@@ -65,8 +90,9 @@ export function convertImageUrlToDataUrl(imageUrl: string): Promise<string> {
 export function isHardcodedLegacySvg(icon?: string): boolean {
   if (!icon) return false
   return (
-    icon.startsWith('data:image/svg+xml;utf8,<svg') ||
-    icon.includes('xmlns="http://www.w3.org/2000/svg"')
+    icon.startsWith('data:image/svg+xml;utf8,<svg') &&
+    (icon.includes('viewBox="0 0 24 24"') || icon.includes('viewBox="0 0 48 48"')) &&
+    icon.length < 900
   )
 }
 
@@ -97,7 +123,7 @@ export async function fetchOriginalFaviconAsDataUrl(targetUrl: string): Promise<
   for (const candidate of candidateUrls) {
     // 1. Try direct fetch (ideal for SVG, WebP, high-res PNG without quality loss)
     try {
-      const res = await fetch(candidate, { mode: 'cors' })
+      const res = await fetchWithTimeout(candidate, { mode: 'cors' })
       if (res.ok) {
         const blob = await res.blob()
         if (blob && blob.size > 100) {
@@ -142,7 +168,7 @@ export async function resolveAndCacheFavicon(
   // If user provided a custom HTTP URL, try to fetch and convert that first
   if (preferredIcon && preferredIcon.startsWith('http')) {
     try {
-      const customFetch = await fetch(preferredIcon, { mode: 'cors' })
+      const customFetch = await fetchWithTimeout(preferredIcon, { mode: 'cors' })
       if (customFetch.ok) {
         const blob = await customFetch.blob()
         const dataUrl = await blobToDataUrl(blob)
@@ -189,7 +215,10 @@ export async function migrateBookmarksToPermanentCache(
 
     if (isHardcoded || isUncachedHttp || isEmpty) {
       try {
-        const originalCachedIcon = await resolveAndCacheFavicon(link.url)
+        const originalCachedIcon = await resolveAndCacheFavicon(
+          link.url,
+          isHardcoded ? undefined : link.icon,
+        )
         if (originalCachedIcon && originalCachedIcon.startsWith('data:image/')) {
           updatedLinks.push({ ...link, icon: originalCachedIcon })
           hasChanges = true

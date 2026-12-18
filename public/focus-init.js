@@ -48,16 +48,17 @@
     }
 
     var search = window.location.search || '';
+    var params = new URLSearchParams(search);
+    var hash = window.location.hash || '';
 
     // 2. When Auto-Focus is turned OFF by the user:
     // Do NOT redirect. Clean any residual focus parameter so Chrome preserves
     // its native omnibox focus and clean address bar.
     if (!isAutoFocusEnabled) {
-      if (search.includes('focus')) {
-        var cleanQuery = search
-          .replace(/[?&]focus=[^&]*/g, '')
-          .replace(/^&/, '?');
-        var cleanUrl = window.location.pathname + (cleanQuery.length > 1 ? cleanQuery : '');
+      if (params.has('focus')) {
+        params.delete('focus');
+        var remaining = params.toString();
+        var cleanUrl = window.location.pathname + (remaining ? '?' + remaining : '') + hash;
         window.history.replaceState(null, '', cleanUrl);
       }
       return;
@@ -66,9 +67,9 @@
     // 3. When Auto-Focus IS enabled on a brand new tab:
     // Only in extension context on initial new tab creation, replace URL once with '?focus=1'
     // to break Chrome's omnibox focus lock and relinquish focus to the page
-    if (!search.includes('focus')) {
-      var sep = search.length > 0 ? '&' : '?';
-      window.location.replace(window.location.pathname + search + sep + 'focus=1');
+    if (!params.has('focus')) {
+      params.set('focus', '1');
+      window.location.replace(window.location.pathname + '?' + params.toString() + hash);
     }
   } catch {
     // Safe fallback

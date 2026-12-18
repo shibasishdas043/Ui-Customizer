@@ -4,13 +4,20 @@ import { getFallbackQuotes, DEFAULT_QUOTES } from '../config/quotesList'
 import {
   parseCustomQuotes,
   needsQuoteChange,
-  fetchQuotesFromApi,
+  fetchQuotesWithStatus,
 } from '../utils/quoteParsers'
 
 interface UseQuotesReturn {
   currentQuote: QuoteItem | null
   isLoading: boolean
   totalInPool: number
+}
+
+const QUOTE_CACHE_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
+
+interface CachedQuotesPool {
+  items: QuoteItem[]
+  savedAt: number
 }
 
 function getSafeStorage(key: string): string | null {
@@ -27,6 +34,12 @@ function setSafeStorage(key: string, value: string): void {
   } catch {}
 }
 
+function getCacheKey(type: QuoteType, lang: string, url: string): string {
+  if (type === 'classic') return `aura_quote_cache_${type}_${lang || 'en'}`
+  if (type === 'url') return `aura_quote_cache_${type}_${encodeURIComponent(url || '')}`
+  return `aura_quote_cache_${type}`
+}
+
 export function useQuotes(config: QuotesConfig): UseQuotesReturn {
   const {
     showQuotes = true,
@@ -38,8 +51,12 @@ export function useQuotes(config: QuotesConfig): UseQuotesReturn {
     onUpdateQuote,
   } = config
 
+  const onUpdateQuoteRef = useRef(onUpdateQuote)
+  useEffect(() => {
+    onUpdateQuoteRef.current = onUpdateQuote
+  }, [onUpdateQuote])
+
   const [currentQuote, setCurrentQuote] = useState<QuoteItem | null>(() => {
-    // Initial sync read from storage for instant 0ms first render without layout shift
     const saved = getSafeStorage(`aura_active_quote_${quoteType}`)
     if (saved) {
       try {
@@ -54,64 +71,24 @@ export function useQuotes(config: QuotesConfig): UseQuotesReturn {
   const [isLoading, setIsLoading] = useState(false)
   const [poolCount, setPoolCount] = useState(1)
 
-  // Track quotes cache in memory
-  const cacheRef = useRef<QuoteItem[]>([])
-  const isFetchingRef = useRef(false)
+  const saveCurrentQuote = useCallback(
+    (quote: QuoteItem, timestamp: number) => {
+      setCurrentQuote(quote)
+      setSafeStorage(`aura_active_quote_${quoteType}`, JSON.stringify(quote))
+      setSafeStorage(`aura_quote_last_ts_${quoteType}`, timestamp.toString())
+      onUpdateQuoteRef.current?.(quote, timestamp)
+    },
+    [quoteType],
+  )
 
-  // Helper to persist current quote
-  const saveCurrentQuote = useCallback((quote: QuoteItem, timestamp: number) => {
-    setCurrentQuote(quote)
-    setSafeStorage(`aura_active_quote_${quoteType}`, JSON.stringify(quote))
-    setSafeStorage(`aura_quote_last_ts_${quoteType}`, timestamp.toString())
-    onUpdateQuote?.(quote, timestamp)
-  }, [quoteType, onUpdateQuote])
-
-  // Refill queue if low
-  const refillQueue = useCallback(async (type: QuoteType, lang: string, url: string) => {
-    if (type === 'user') {
-      const parsed = parseCustomQuotes(customQuotesText)
-      const pool = parsed.length > 0 ? parsed : DEFAULT_QUOTES
-      cacheRef.current = pool
-      setPoolCount(pool.length)
-      return pool
-    }
-
-    if (type === 'wisdom') {
-      cacheRef.current = DEFAULT_QUOTES
-      setPoolCount(DEFAULT_QUOTES.length)
-      return DEFAULT_QUOTES
-    }
-
-    if (isFetchingRef.current) return cacheRef.current
-    isFetchingRef.current = true
-    setIsLoading(true)
-
-    try {
-      const fetched = await fetchQuotesFromApi(type, lang, url)
-      const valid = fetched.length > 0 ? fetched : getFallbackQuotes(type)
-      cacheRef.current = valid
-      setPoolCount(valid.length)
-      setSafeStorage(`aura_quote_cache_${type}`, JSON.stringify(valid))
-      return valid
-    } catch {
-      const fallback = getFallbackQuotes(type)
-      cacheRef.current = fallback
-      setPoolCount(fallback.length)
-      return fallback
-    } finally {
-      setIsLoading(false)
-      isFetchingRef.current = false
-    }
-  }, [customQuotesText])
-
-  // Initial load and frequency-based rotation
   useEffect(() => {
     if (!showQuotes) return
 
     let isMounted = true
+    const controller = new AbortController()
+    const poolCacheKey = getCacheKey(quoteType, quoteLanguage, customQuotesUrl)
 
     async function initializeQuotes() {
-      // 1. Load cached queue from storage or refill
       let activePool: QuoteItem[] = []
       if (quoteType === 'user') {
         const parsed = parseCustomQuotes(customQuotesText)
@@ -119,27 +96,55 @@ export function useQuotes(config: QuotesConfig): UseQuotesReturn {
       } else if (quoteType === 'wisdom') {
         activePool = DEFAULT_QUOTES
       } else {
-        const cachedRaw = getSafeStorage(`aura_quote_cache_${quoteType}`)
+        const cachedRaw = getSafeStorage(poolCacheKey)
         if (cachedRaw) {
           try {
-            const parsed = JSON.parse(cachedRaw)
+            const parsed = JSON.parse(cachedRaw) as CachedQuotesPool | QuoteItem[]
             if (Array.isArray(parsed) && parsed.length > 0) {
+              // Legacy un-timestamped cache entry
               activePool = parsed
+            } else if (
+              parsed &&
+              !Array.isArray(parsed) &&
+              Array.isArray(parsed.items) &&
+              parsed.items.length > 0 &&
+              Date.now() - (parsed.savedAt || 0) < QUOTE_CACHE_TTL_MS
+            ) {
+              activePool = parsed.items
             }
           } catch {}
         }
+
         if (activePool.length === 0) {
-          activePool = await refillQueue(quoteType, quoteLanguage, customQuotesUrl)
+          setIsLoading(true)
+          try {
+            const { items, isFallback } = await fetchQuotesWithStatus(
+              quoteType,
+              quoteLanguage,
+              customQuotesUrl,
+              controller.signal,
+            )
+            if (!isMounted || controller.signal.aborted) return
+            activePool = items.length > 0 ? items : getFallbackQuotes(quoteType)
+            // Never poison cache with offline fallback quotes
+            if (!isFallback && activePool.length > 0) {
+              const payload: CachedQuotesPool = { items: activePool, savedAt: Date.now() }
+              setSafeStorage(poolCacheKey, JSON.stringify(payload))
+            }
+          } catch {
+            if (!isMounted || controller.signal.aborted) return
+            activePool = getFallbackQuotes(quoteType)
+          } finally {
+            if (isMounted && !controller.signal.aborted) setIsLoading(false)
+          }
         }
       }
 
-      if (!isMounted) return
+      if (!isMounted || controller.signal.aborted) return
 
-      cacheRef.current = activePool
       setPoolCount(activePool.length)
 
-      // 2. Determine if rotation is needed based on quoteFrequency
-      const lastTs = parseInt(getSafeStorage(`aura_quote_last_ts_${quoteType}`) || '0', 10)
+      const lastTs = Number.parseInt(getSafeStorage(`aura_quote_last_ts_${quoteType}`) || '0', 10) || 0
       const shouldChange = needsQuoteChange(quoteFrequency, lastTs)
 
       if (shouldChange) {
@@ -147,21 +152,28 @@ export function useQuotes(config: QuotesConfig): UseQuotesReturn {
         const chosen = activePool[randomIndex] || activePool[0] || DEFAULT_QUOTES[0]
         saveCurrentQuote(chosen, Date.now())
       } else {
-        setCurrentQuote((prev) => {
-          if (!prev) {
-            const chosen = activePool[0] || DEFAULT_QUOTES[0]
-            saveCurrentQuote(chosen, Date.now())
-            return chosen
-          }
-          return prev
-        })
+        const savedRaw = getSafeStorage(`aura_active_quote_${quoteType}`)
+        let restored: QuoteItem | null = null
+        if (savedRaw) {
+          try {
+            const parsed = JSON.parse(savedRaw)
+            if (parsed?.quote && parsed?.author) restored = parsed
+          } catch {}
+        }
+        if (restored) {
+          setCurrentQuote(restored)
+        } else {
+          const chosen = activePool[0] || DEFAULT_QUOTES[0]
+          saveCurrentQuote(chosen, Date.now())
+        }
       }
     }
 
-    initializeQuotes()
+    void initializeQuotes()
 
     return () => {
       isMounted = false
+      controller.abort()
     }
   }, [
     showQuotes,
@@ -170,7 +182,6 @@ export function useQuotes(config: QuotesConfig): UseQuotesReturn {
     quoteLanguage,
     customQuotesText,
     customQuotesUrl,
-    refillQueue,
     saveCurrentQuote,
   ])
 

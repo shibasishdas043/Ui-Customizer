@@ -161,6 +161,13 @@ export function extractUnsplashPhotoId(input: string): string | null {
     const photosIndex = segments.indexOf('photos')
     if (photosIndex !== -1 && segments.length > photosIndex + 1) {
       const lastSegment = segments[segments.length - 1]
+      // Unsplash IDs are 11-char base64url strings and may contain '-' (e.g. snow-coated-mountain-WTkUYzNCu-A)
+      if (lastSegment.length > 11 && lastSegment.charAt(lastSegment.length - 12) === '-') {
+        const tail11 = lastSegment.slice(-11)
+        if (/^[a-zA-Z0-9_-]{11}$/.test(tail11)) {
+          return tail11
+        }
+      }
       if (lastSegment.includes('-')) {
         const parts = lastSegment.split('-')
         const candidate = parts[parts.length - 1]
@@ -376,12 +383,26 @@ export function getSeenPhotoKeys(): Set<string> {
   return new Set()
 }
 
+export function getPhotoCanonicalKey(photo: UnsplashPhoto | { id?: string; url: string }): string {
+  if (photo.id && !photo.id.startsWith('http')) return photo.id
+  try {
+    const parsed = new URL(photo.url)
+    const host = parsed.hostname.toLowerCase()
+    if (host.includes('images.unsplash.com') || host.includes('images.pexels.com')) {
+      return `${parsed.origin}${parsed.pathname}`
+    }
+    return photo.url
+  } catch {
+    return photo.url
+  }
+}
+
 /**
  * Marks a photo as seen so the anti-looping engine avoids re-showing it until the ring buffer wraps
  */
 export function markPhotoAsSeen(photo: UnsplashPhoto | { id?: string; url: string }): void {
   if (!photo) return
-  const key = photo.id && !photo.id.startsWith('http') ? photo.id : photo.url.split('?')[0]
+  const key = getPhotoCanonicalKey(photo)
   if (!key) return
 
   try {
@@ -517,9 +538,10 @@ export async function fetchUnsplashSearchPhotos(
     }
   } catch (err) {
     console.warn(`Failed to fetch Unsplash search photos for page ${targetPage}:`, err)
+    throw err
   }
 
-  return DEFAULT_COLLECTIONS.mountains.fallbackPhotos
+  throw new Error(`No Unsplash search photos returned for query "${query}"`)
 }
 
 interface WallhavenApiItem {
@@ -751,11 +773,17 @@ export async function getNextPhotoForProvider(params: {
 
   const queueKey = getQueueStorageKey(provider, { defaultCategory, customCollectionId, customSearchQuery, redditSubreddit })
 
-  // 1. If not forcing a refresh, pop the next photo from the queue for instant rotation
+  // 1. If not forcing a refresh, pop the next unseen photo from the queue for instant rotation
   if (!forceRefresh) {
-    const queued = popNextPhotoFromQueue(queueKey)
-    if (queued && queued.url && queued.url !== currentPhotoUrl) {
-      return queued
+    const seenKeys = getSeenPhotoKeys()
+    for (let attempt = 0; attempt < 25; attempt++) {
+      const queued = popNextPhotoFromQueue(queueKey)
+      if (!queued) break
+      const qKey = getPhotoCanonicalKey(queued)
+      if (queued.url && queued.url !== currentPhotoUrl && !seenKeys.has(qKey)) {
+        markPhotoAsSeen(queued)
+        return queued
+      }
     }
   }
 
@@ -776,8 +804,8 @@ export async function getNextPhotoForProvider(params: {
       // 1. Intelligent network fault recovery: check most recent cached wallpapers
       const recentCache = await getRecentCachedWallpapers()
       if (recentCache.length > 0) {
-        pool = recentCache.map((entry, idx) => ({
-          id: `cached_${idx}`,
+        pool = recentCache.map((entry) => ({
+          id: entry.url,
           url: entry.url,
           author: entry.author || 'Recent Cache',
           username: entry.username || '',
@@ -796,8 +824,8 @@ export async function getNextPhotoForProvider(params: {
     } catch {
       const recentCache = await getRecentCachedWallpapers()
       if (recentCache.length > 0) {
-        pool = recentCache.map((entry, idx) => ({
-          id: `cached_${idx}`,
+        pool = recentCache.map((entry) => ({
+          id: entry.url,
           url: entry.url,
           author: entry.author || 'Recent Cache',
           username: entry.username || '',
@@ -814,8 +842,8 @@ export async function getNextPhotoForProvider(params: {
     } catch {
       const recentCache = await getRecentCachedWallpapers()
       if (recentCache.length > 0) {
-        pool = recentCache.map((entry, idx) => ({
-          id: `cached_${idx}`,
+        pool = recentCache.map((entry) => ({
+          id: entry.url,
           url: entry.url,
           author: entry.author || 'Recent Cache',
           username: entry.username || '',
@@ -832,8 +860,8 @@ export async function getNextPhotoForProvider(params: {
     } catch {
       const recentCache = await getRecentCachedWallpapers()
       if (recentCache.length > 0) {
-        pool = recentCache.map((entry, idx) => ({
-          id: `cached_${idx}`,
+        pool = recentCache.map((entry) => ({
+          id: entry.url,
           url: entry.url,
           author: entry.author || 'Recent Cache',
           username: entry.username || '',
@@ -850,8 +878,8 @@ export async function getNextPhotoForProvider(params: {
     } catch {
       const recentCache = await getRecentCachedWallpapers()
       if (recentCache.length > 0) {
-        pool = recentCache.map((entry, idx) => ({
-          id: `cached_${idx}`,
+        pool = recentCache.map((entry) => ({
+          id: entry.url,
           url: entry.url,
           author: entry.author || 'Recent Cache',
           username: entry.username || '',
@@ -868,8 +896,8 @@ export async function getNextPhotoForProvider(params: {
     } catch {
       const recentCache = await getRecentCachedWallpapers()
       if (recentCache.length > 0) {
-        pool = recentCache.map((entry, idx) => ({
-          id: `cached_${idx}`,
+        pool = recentCache.map((entry) => ({
+          id: entry.url,
           url: entry.url,
           author: entry.author || 'Recent Cache',
           username: entry.username || '',
@@ -885,8 +913,8 @@ export async function getNextPhotoForProvider(params: {
   if (!pool.length) {
     const recentCache = await getRecentCachedWallpapers()
     if (recentCache.length > 0) {
-      pool = recentCache.map((entry, idx) => ({
-        id: `cached_${idx}`,
+      pool = recentCache.map((entry) => ({
+        id: entry.url,
         url: entry.url,
         author: entry.author || 'Recent Cache',
         username: entry.username || '',

@@ -31,7 +31,7 @@ export const SearchSuggestionsDropdown: React.FC<SearchSuggestionsDropdownProps>
   const trimmed = query.trim()
   const containerRef = useRef<HTMLDivElement>(null)
   const listContainerRef = useRef<HTMLDivElement>(null)
-  const itemRefs = useRef<(HTMLButtonElement | null)[]>([])
+  const itemRefs = useRef<(HTMLDivElement | null)[]>([])
   const [activeRect, setActiveRect] = useState<{ top: number; height: number } | null>(null)
   const [maxHeightStyle, setMaxHeightStyle] = useState<string>(() => {
     if (typeof window !== 'undefined') {
@@ -192,16 +192,25 @@ export const SearchSuggestionsDropdown: React.FC<SearchSuggestionsDropdownProps>
             const isUrl = item.type === 'url'
 
             return (
-              <button
+              <div
                 key={item.id || item.query}
                 ref={(el) => {
                   itemRefs.current[idx] = el
                 }}
-                type="button"
+                role="option"
+                aria-selected={isSelected}
+                tabIndex={0}
                 onMouseDown={(e) => {
+                  if (e.button !== 0) return
                   e.preventDefault()
                   e.stopPropagation()
                   onSelect(item.query)
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    onSelect(item.query)
+                  }
                 }}
                 className={`relative z-10 w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-left cursor-pointer border-0 outline-none group font-medium bg-transparent transition-colors duration-150 ${
                   isSelected
@@ -242,7 +251,7 @@ export const SearchSuggestionsDropdown: React.FC<SearchSuggestionsDropdownProps>
                   )}
 
                   {/* Text Representation */}
-                  <span className="truncate text-sm sm:text-base leading-normal select-none">
+                  <div className="truncate text-sm sm:text-base leading-normal select-none">
                     {isUrl ? (
                       <div className="flex items-center gap-1.5 truncate">
                         <span className="font-semibold text-blue-600 dark:text-blue-400">
@@ -278,7 +287,7 @@ export const SearchSuggestionsDropdown: React.FC<SearchSuggestionsDropdownProps>
                         {item.query}
                       </span>
                     )}
-                  </span>
+                  </div>
 
                   {/* Relative time indicator for History */}
                   {isHistory && item.timestamp && (
@@ -296,9 +305,14 @@ export const SearchSuggestionsDropdown: React.FC<SearchSuggestionsDropdownProps>
                       type="button"
                       title="Remove from history (Shift+Delete)"
                       onMouseDown={(e) => {
+                        if (e.button !== 0) return
                         e.preventDefault()
                         e.stopPropagation()
                         onRemoveHistoryItem(item.query)
+                      }}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        if (e.detail === 0) onRemoveHistoryItem(item.query)
                       }}
                       className="w-6 h-6 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 hover:bg-black/10 dark:hover:bg-white/15 text-neutral-500 hover:text-red-500 dark:text-neutral-400 dark:hover:text-red-400 transition-all cursor-pointer border-0 outline-none"
                     >
@@ -312,9 +326,14 @@ export const SearchSuggestionsDropdown: React.FC<SearchSuggestionsDropdownProps>
                       type="button"
                       title="Insert into search"
                       onMouseDown={(e) => {
+                        if (e.button !== 0) return
                         e.preventDefault()
                         e.stopPropagation()
                         onInsert(item.query)
+                      }}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        if (e.detail === 0) onInsert(item.query)
                       }}
                       className="w-6 h-6 rounded-full transition-colors flex items-center justify-center bg-black/6 dark:bg-white/8 hover:bg-black/12 dark:hover:bg-white/18 text-neutral-600 dark:text-neutral-300 hover:text-black dark:hover:text-white cursor-pointer border-0 outline-none"
                     >
@@ -341,7 +360,7 @@ export const SearchSuggestionsDropdown: React.FC<SearchSuggestionsDropdownProps>
                     </div>
                   )}
                 </div>
-              </button>
+              </div>
             )
           })}
           </div>

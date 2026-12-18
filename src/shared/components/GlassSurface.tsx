@@ -79,7 +79,12 @@ const compileGlass = (gl: WebGL2RenderingContext): WebGLProgram | null => {
   const vertex = make(gl.VERTEX_SHADER, GLASS_VERTEX)
   const fragment = make(gl.FRAGMENT_SHADER, GLASS_FRAGMENT)
   const program = gl.createProgram()
-  if (!vertex || !fragment || !program) return null
+  if (!vertex || !fragment || !program) {
+    if (vertex) gl.deleteShader(vertex)
+    if (fragment) gl.deleteShader(fragment)
+    if (program) gl.deleteProgram(program)
+    return null
+  }
   gl.attachShader(program, vertex)
   gl.attachShader(program, fragment)
   gl.bindAttribLocation(program, 0, 'aPosition')
@@ -348,6 +353,10 @@ const getOrCreateDisplacementMap = (
   `
 
   const url = `data:image/svg+xml,${encodeURIComponent(svgContent)}`
+  if (displacementMapCache.size >= 64) {
+    const oldestKey = displacementMapCache.keys().next().value
+    if (oldestKey !== undefined) displacementMapCache.delete(oldestKey)
+  }
   displacementMapCache.set(key, url)
   return url
 }
@@ -510,9 +519,11 @@ export const GlassSurface: React.FC<GlassSurfaceProps> = ({
   })
 
   const generateDisplacementMap = useCallback(() => {
-    const rect = containerRef.current?.getBoundingClientRect()
-    const actualWidth = rect?.width || (typeof width === 'number' ? width : 600)
-    const actualHeight = rect?.height || (typeof height === 'number' ? height : (height === 'auto' ? 300 : 80))
+    const el = containerRef.current
+    const rawWidth = el?.offsetWidth || (typeof width === 'number' ? width : 600)
+    const rawHeight = el?.offsetHeight || (typeof height === 'number' ? height : (height === 'auto' ? 300 : 80))
+    const actualWidth = Math.max(1, Math.round(rawWidth / 4) * 4)
+    const actualHeight = Math.max(1, Math.round(rawHeight / 4) * 4)
     return getOrCreateDisplacementMap(
       actualWidth,
       actualHeight,
@@ -527,7 +538,8 @@ export const GlassSurface: React.FC<GlassSurfaceProps> = ({
 
   const updateDisplacementMap = useCallback(() => {
     const nextUrl = shapeMapRef.current || generateDisplacementMap()
-    if (nextUrl !== mapUrlRef.current) {
+    const currentDomHref = feImageRef.current?.getAttribute('href')
+    if (nextUrl !== mapUrlRef.current || (feImageRef.current && currentDomHref !== nextUrl)) {
       mapUrlRef.current = nextUrl
       feImageRef.current?.setAttribute('href', nextUrl)
     }
@@ -656,6 +668,7 @@ export const GlassSurface: React.FC<GlassSurfaceProps> = ({
     })
     const program = gl ? compileGlass(gl) : null
     if (!canvas || !element || !gl || !program) {
+      if (gl && program) gl.deleteProgram(program)
       setWebglFailed(true)
       return undefined
     }
@@ -704,11 +717,18 @@ export const GlassSurface: React.FC<GlassSurfaceProps> = ({
     let visible = true
     let drawn = ''
 
+    let disposed = false
+
     const loadMap = (url: string) => {
       map.url = url
       const image = new Image()
       image.onload = () => {
-        if (map.url !== url || !mapContext) return
+        if (disposed || map.url !== url || !mapContext) return
+        if (element.offsetWidth <= 0 || element.offsetHeight <= 0) {
+          map.ready = false
+          map.url = ''
+          return
+        }
         const ratio = Math.min(2, window.devicePixelRatio || 1)
         mapCanvas.width = Math.max(1, Math.round(element.offsetWidth * ratio))
         mapCanvas.height = Math.max(1, Math.round(element.offsetHeight * ratio))
@@ -848,6 +868,7 @@ export const GlassSurface: React.FC<GlassSurfaceProps> = ({
     wake()
 
     return () => {
+      disposed = true
       cancelAnimationFrame(frame)
       intersection.disconnect()
       document.removeEventListener('visibilitychange', wake)
@@ -890,86 +911,85 @@ export const GlassSurface: React.FC<GlassSurfaceProps> = ({
       className={`glass-surface ${webgl ? 'glass-surface--webgl' : refractive ? 'glass-surface--svg' : 'glass-surface--fallback'} ${className}`}
       style={containerStyle}
     >
-      <svg className="glass-surface__filter" xmlns="http://www.w3.org/2000/svg">
-        <defs>
-          <filter id={filterId} colorInterpolationFilters="sRGB" x="0%" y="0%" width="100%" height="100%">
-            <feImage
-              ref={feImageRef}
-              href={initialMapUrl}
-              x="0"
-              y="0"
-              width="100%"
-              height="100%"
-              preserveAspectRatio="none"
-              result="map"
-            />
+      {refractive && (
+        <svg className="glass-surface__filter" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <filter id={filterId} colorInterpolationFilters="sRGB" x="0%" y="0%" width="100%" height="100%">
+              <feImage
+                ref={feImageRef}
+                href={initialMapUrl}
+                x="0"
+                y="0"
+                width="100%"
+                height="100%"
+                preserveAspectRatio="none"
+                result="map"
+              />
 
-            <feDisplacementMap
-              ref={redChannelRef}
-              in="SourceGraphic"
-              in2="map"
-              id="redchannel"
-              result="dispRed"
-              scale={distortionScale + redOffset}
-              xChannelSelector={xChannel}
-              yChannelSelector={yChannel}
-            />
-            <feColorMatrix
-              in="dispRed"
-              type="matrix"
-              values="1 0 0 0 0
-                      0 0 0 0 0
-                      0 0 0 0 0
-                      0 0 0 1 0"
-              result="red"
-            />
+              <feDisplacementMap
+                ref={redChannelRef}
+                in="SourceGraphic"
+                in2="map"
+                result="dispRed"
+                scale={distortionScale + redOffset}
+                xChannelSelector={xChannel}
+                yChannelSelector={yChannel}
+              />
+              <feColorMatrix
+                in="dispRed"
+                type="matrix"
+                values="1 0 0 0 0
+                        0 0 0 0 0
+                        0 0 0 0 0
+                        0 0 0 1 0"
+                result="red"
+              />
 
-            <feDisplacementMap
-              ref={greenChannelRef}
-              in="SourceGraphic"
-              in2="map"
-              id="greenchannel"
-              result="dispGreen"
-              scale={distortionScale + greenOffset}
-              xChannelSelector={xChannel}
-              yChannelSelector={yChannel}
-            />
-            <feColorMatrix
-              in="dispGreen"
-              type="matrix"
-              values="0 0 0 0 0
-                      0 1 0 0 0
-                      0 0 0 0 0
-                      0 0 0 1 0"
-              result="green"
-            />
+              <feDisplacementMap
+                ref={greenChannelRef}
+                in="SourceGraphic"
+                in2="map"
+                result="dispGreen"
+                scale={distortionScale + greenOffset}
+                xChannelSelector={xChannel}
+                yChannelSelector={yChannel}
+              />
+              <feColorMatrix
+                in="dispGreen"
+                type="matrix"
+                values="0 0 0 0 0
+                        0 1 0 0 0
+                        0 0 0 0 0
+                        0 0 0 1 0"
+                result="green"
+              />
 
-            <feDisplacementMap
-              ref={blueChannelRef}
-              in="SourceGraphic"
-              in2="map"
-              id="bluechannel"
-              result="dispBlue"
-              scale={distortionScale + blueOffset}
-              xChannelSelector={xChannel}
-              yChannelSelector={yChannel}
-            />
-            <feColorMatrix
-              in="dispBlue"
-              type="matrix"
-              values="0 0 0 0 0
-                      0 0 0 0 0
-                      0 0 1 0 0
-                      0 0 0 1 0"
-              result="blue"
-            />
+              <feDisplacementMap
+                ref={blueChannelRef}
+                in="SourceGraphic"
+                in2="map"
+                result="dispBlue"
+                scale={distortionScale + blueOffset}
+                xChannelSelector={xChannel}
+                yChannelSelector={yChannel}
+              />
+              <feColorMatrix
+                in="dispBlue"
+                type="matrix"
+                values="0 0 0 0 0
+                        0 0 0 0 0
+                        0 0 1 0 0
+                        0 0 0 1 0"
+                result="blue"
+              />
 
-            <feBlend in="red" in2="green" mode="screen" result="rg" />
-            <feBlend in="rg" in2="blue" mode="screen" result="output" />
-            <feGaussianBlur ref={gaussianBlurRef} in="output" stdDeviation={displace} />
-          </filter>
-        </defs>
-      </svg>
+              <feBlend in="red" in2="green" mode="screen" result="rg" />
+              <feBlend in="rg" in2="blue" mode="screen" result="output" />
+              <feGaussianBlur ref={gaussianBlurRef} in="output" stdDeviation={displace} />
+            </filter>
+          </defs>
+        </svg>
+      )}
 
       <span className="glass-surface__backdrop" aria-hidden="true" />
 

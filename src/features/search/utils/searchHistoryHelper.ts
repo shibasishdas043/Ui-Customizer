@@ -9,6 +9,22 @@ const MAX_HISTORY_ITEMS = 300
 // In-memory cache for 0ms synchronous read access on keystrokes
 let memoryCache: SearchHistoryItem[] | null = null
 let isInitialized = false
+let historyGeneration = 0
+
+function sanitizeLoadedHistory(raw: unknown): SearchHistoryItem[] {
+  if (!Array.isArray(raw)) return []
+  return raw.filter(
+    (item): item is SearchHistoryItem =>
+      Boolean(
+        item &&
+          typeof item === 'object' &&
+          typeof (item as SearchHistoryItem).query === 'string' &&
+          (item as SearchHistoryItem).query.trim().length > 0 &&
+          typeof (item as SearchHistoryItem).timestamp === 'number' &&
+          typeof (item as SearchHistoryItem).count === 'number',
+      ),
+  )
+}
 
 const isExtensionContext = (): boolean => {
   return (
@@ -53,18 +69,20 @@ export async function loadSearchHistory(): Promise<SearchHistoryItem[]> {
     return memoryCache
   }
 
+  const startGen = historyGeneration
   try {
     if (isExtensionContext()) {
-      const items = await new Promise<SearchHistoryItem[]>((resolve) => {
+      const items = await new Promise<unknown>((resolve) => {
         chrome.storage.local.get([STORAGE_KEY], (res: Record<string, unknown> | undefined) => {
           if (chrome.runtime?.lastError || !res || !res[STORAGE_KEY]) {
             resolve([])
           } else {
-            resolve(res[STORAGE_KEY] as SearchHistoryItem[])
+            resolve(res[STORAGE_KEY])
           }
         })
       })
-      memoryCache = Array.isArray(items) ? items : []
+      if (startGen !== historyGeneration) return memoryCache ?? []
+      memoryCache = sanitizeLoadedHistory(items)
       isInitialized = true
       return memoryCache
     }
@@ -72,7 +90,7 @@ export async function loadSearchHistory(): Promise<SearchHistoryItem[]> {
     const localData = localStorage.getItem(STORAGE_KEY)
     if (localData) {
       const parsed = JSON.parse(localData)
-      memoryCache = Array.isArray(parsed) ? parsed : []
+      memoryCache = sanitizeLoadedHistory(parsed)
     } else {
       memoryCache = []
     }
@@ -94,7 +112,7 @@ export function getCachedSearchHistory(): SearchHistoryItem[] {
 /**
  * Saves search history to dual storage with automated frecency pruning
  */
-async function persistSearchHistory(items: SearchHistoryItem[]): Promise<void> {
+async function persistSearchHistory(items: SearchHistoryItem[]): Promise<SearchHistoryItem[]> {
   // Prune items if exceeding storage cap
   let pruned = items
   if (pruned.length > MAX_HISTORY_ITEMS) {
@@ -111,13 +129,21 @@ async function persistSearchHistory(items: SearchHistoryItem[]): Promise<void> {
 
   try {
     if (isExtensionContext()) {
-      chrome.storage.local.set({ [STORAGE_KEY]: pruned })
-      return
+      await new Promise<void>((resolve) => {
+        chrome.storage.local.set({ [STORAGE_KEY]: pruned }, () => {
+          if (chrome.runtime?.lastError) {
+            console.warn('[Aura Search] Failed to persist search history:', chrome.runtime.lastError)
+          }
+          resolve()
+        })
+      })
+      return pruned
     }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(pruned))
   } catch (err) {
     console.warn('[Aura Search] Failed to persist search history:', err)
   }
+  return pruned
 }
 
 /**
@@ -158,8 +184,7 @@ export async function addSearchHistory(
     updated = [newItem, ...current]
   }
 
-  await persistSearchHistory(updated)
-  return updated
+  return persistSearchHistory(updated)
 }
 
 /**
@@ -181,10 +206,19 @@ export async function removeSearchHistoryItem(queryOrId: string): Promise<Search
  * Clears all search history
  */
 export async function clearAllSearchHistory(): Promise<void> {
+  historyGeneration += 1
   memoryCache = []
+  isInitialized = true
   try {
     if (isExtensionContext()) {
-      chrome.storage.local.remove([STORAGE_KEY])
+      await new Promise<void>((resolve) => {
+        chrome.storage.local.remove([STORAGE_KEY], () => {
+          if (chrome.runtime?.lastError) {
+            console.warn('[Aura Search] Failed to clear search history:', chrome.runtime.lastError)
+          }
+          resolve()
+        })
+      })
       return
     }
     localStorage.removeItem(STORAGE_KEY)

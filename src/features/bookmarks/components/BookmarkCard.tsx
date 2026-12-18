@@ -4,6 +4,7 @@ import type { Variants } from 'framer-motion'
 import type { BookmarkItem } from '../types'
 import { BookmarkThumbnail } from './BookmarkThumbnail'
 import { GlassSurface } from '../../../shared/components/GlassSurface'
+import { getSafeHttpUrl } from '../../../shared'
 
 interface BookmarkCardProps {
   bookmark: BookmarkItem
@@ -45,12 +46,13 @@ export const BookmarkCard: React.FC<BookmarkCardProps> = ({
   isAltPressed = false,
 }) => {
   const isEffectiveBackground = styleMode === 'minimal' || styleMode === 'dock' ? false : showBackground
+  const safeHref = getSafeHttpUrl(bookmark.url) ?? undefined
 
   // 1. Inline Capsule Mode (Bonjourr inline style with authentic liquid glass)
   if (styleMode === 'inline') {
     return (
       <motion.a
-        href={bookmark.url}
+        href={safeHref}
         target={openInNewTab ? '_blank' : '_self'}
         rel={openInNewTab ? 'noopener noreferrer' : undefined}
         layout
@@ -122,7 +124,7 @@ export const BookmarkCard: React.FC<BookmarkCardProps> = ({
 
   return (
     <motion.a
-      href={bookmark.url}
+      href={safeHref}
       target={openInNewTab ? '_blank' : '_self'}
       rel={openInNewTab ? 'noopener noreferrer' : undefined}
       layout

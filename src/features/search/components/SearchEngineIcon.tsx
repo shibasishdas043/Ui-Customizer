@@ -2,7 +2,7 @@ import type React from 'react'
 import { useState } from 'react'
 import { Sparkles, Globe } from 'lucide-react'
 import type { SearchEngineItem } from '../types'
-import { getSearchEngineFaviconUrl } from '../utils/searchFaviconHelper'
+import { extractEngineDomain, getSearchEngineFaviconUrl } from '../utils/searchFaviconHelper'
 
 interface SearchEngineIconProps {
   engine: SearchEngineItem
@@ -19,7 +19,7 @@ export const SearchEngineIcon: React.FC<SearchEngineIconProps> = ({
   size = 'md',
   className = '',
 }) => {
-  const [imgError, setImgError] = useState(false)
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
 
   const sizeClass = {
     sm: 'w-4 h-4',
@@ -27,14 +27,25 @@ export const SearchEngineIcon: React.FC<SearchEngineIconProps> = ({
     lg: 'w-5.5 h-5.5',
   }[size]
 
-  // Prefer permanently cached Base64 icon; if missing, legacy, or bad S2 fallback, query authentic live favicon endpoint
-  const isBadOldS2 = Boolean(
-    engine.icon &&
-    engine.icon.startsWith('data:image/') &&
-    engine.icon.length < 1500 &&
+  const domain = engine.url ? extractEngineDomain(engine.url) : ''
+  const isGemini = domain === 'gemini.google.com' || engine.id === 'gemini'
+  const isGoogleOrBing =
+    !isGemini &&
     (engine.id === 'google' ||
       engine.id === 'bing' ||
-      (engine.url && (engine.url.includes('google.com') || engine.url.includes('bing.com'))))
+      domain === 'google.com' ||
+      domain.endsWith('.google.com') ||
+      domain === 'bing.com' ||
+      domain.endsWith('.bing.com'))
+
+  // Prefer permanently cached Base64 icon; if missing, legacy, or bad S2 fallback, query authentic live favicon endpoint
+  const isBadOldS2 = Boolean(
+    isGoogleOrBing &&
+    engine.iconType !== 'upload' &&
+    engine.iconType !== 'custom' &&
+    engine.icon &&
+    engine.icon.startsWith('data:image/') &&
+    engine.icon.length < 1500
   )
 
   const isDirectImage =
@@ -48,13 +59,13 @@ export const SearchEngineIcon: React.FC<SearchEngineIconProps> = ({
       ? getSearchEngineFaviconUrl(engine.url)
       : ''
 
-  if (displaySrc && !imgError) {
+  if (displaySrc && failedSrc !== displaySrc) {
     return (
       <img
         src={displaySrc}
         alt={engine.name || 'Search Engine'}
         className={`${sizeClass} object-contain rounded-full shrink-0 select-none ${className}`}
-        onError={() => setImgError(true)}
+        onError={() => setFailedSrc(displaySrc)}
       />
     )
   }
@@ -64,7 +75,8 @@ export const SearchEngineIcon: React.FC<SearchEngineIconProps> = ({
     return <Sparkles className={`${sizeClass} text-cyan-400 shrink-0 ${className}`} />
   }
 
-  const initial = engine.name ? engine.name.charAt(0).toUpperCase() : ''
+  const firstChar = engine.name ? Array.from(engine.name.trim())[0] || '' : ''
+  const initial = firstChar ? firstChar.toUpperCase() : ''
   if (initial) {
     return (
       <div

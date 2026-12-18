@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import type React from 'react'
 import { createPortal } from 'react-dom'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -7,7 +7,7 @@ import type { SearchEngineItem } from '../types'
 import { SEARCH_ENGINE_PRESETS } from '../config/defaultEngines'
 import { SearchEngineIcon } from './SearchEngineIcon'
 import { resolveAndCacheSearchFavicon, getSearchEngineFaviconUrl } from '../utils/searchFaviconHelper'
-import { useThemeIsDark } from '../../../shared'
+import { useThemeIsDark, normalizeSafeHttpUrl } from '../../../shared'
 
 interface SearchEngineEditorModalProps {
   isOpen: boolean
@@ -73,9 +73,23 @@ const SearchEngineEditorDialog: React.FC<SearchEngineDialogProps> = ({
     category,
   }
 
+  const isMountedRef = useRef(true)
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+    }
+  }, [])
+
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
+    e.target.value = ''
     if (!file) return
+
+    if (!file.type.startsWith('image/')) {
+      alert('Please select a valid image file.')
+      return
+    }
 
     if (file.size > 2 * 1024 * 1024) {
       alert('Icon must be under 2MB')
@@ -104,16 +118,25 @@ const SearchEngineEditorDialog: React.FC<SearchEngineDialogProps> = ({
     e.preventDefault()
     if (!name.trim() || !url.trim() || isSaving) return
 
+    const safeUrl = normalizeSafeHttpUrl(url.trim())
+    if (!safeUrl) {
+      alert('Please enter a valid http:// or https:// search URL.')
+      return
+    }
+
     setIsSaving(true)
+    const preferredForFetch = iconMode === 'favicon' ? undefined : effectiveIcon
     try {
       // Resolve and bake live icon into permanent Base64 Data URL
-      const finalIcon = await resolveAndCacheSearchFavicon(url.trim(), effectiveIcon)
+      const finalIcon = await resolveAndCacheSearchFavicon(safeUrl, preferredForFetch)
+      if (!isMountedRef.current) return
       const id = initialEngine?.id || `engine-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
 
       const finalEngine: SearchEngineItem = {
+        ...initialEngine,
         id,
         name: name.trim(),
-        url: url.trim(),
+        url: safeUrl,
         icon: finalIcon,
         iconType: iconMode,
         category,
@@ -123,19 +146,21 @@ const SearchEngineEditorDialog: React.FC<SearchEngineDialogProps> = ({
       onClose()
     } catch (err) {
       console.error('Error saving search engine:', err)
+      if (!isMountedRef.current) return
       // Save with fallback URL
       const id = initialEngine?.id || `engine-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
       onSave({
+        ...initialEngine,
         id,
         name: name.trim(),
-        url: url.trim(),
+        url: safeUrl,
         icon: effectiveIcon,
         iconType: iconMode,
         category,
       })
       onClose()
     } finally {
-      setIsSaving(false)
+      if (isMountedRef.current) setIsSaving(false)
     }
   }
 
@@ -146,25 +171,23 @@ const SearchEngineEditorDialog: React.FC<SearchEngineDialogProps> = ({
     <motion.div
       key="search-engine-modal-backdrop"
       initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+      animate={{ opacity: 1, transition: { duration: 0.28, ease: [0.16, 1, 0.3, 1] } }}
+      exit={{ opacity: 0, transition: { duration: 0.18, ease: [0.4, 0, 1, 1] } }}
       data-modal-backdrop="true"
       className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 backdrop-blur-md"
       style={{
         backgroundColor: isDark ? 'rgba(0, 0, 0, 0.72)' : 'rgba(20, 20, 19, 0.45)',
       }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose()
+        if (e.target === e.currentTarget && !isSaving) onClose()
       }}
     >
       <motion.div
-        initial={{ opacity: 0, scale: 0.95, y: 14 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 14 }}
-        transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+        initial={{ opacity: 0, scale: 0.96, y: 14 }}
+        animate={{ opacity: 1, scale: 1, y: 0, transition: { duration: 0.28, ease: [0.16, 1, 0.3, 1] } }}
+        exit={{ opacity: 0, scale: 0.96, y: 10, transition: { duration: 0.18, ease: [0.4, 0, 1, 1] } }}
           data-settings-theme={isDark ? 'dark' : 'light'}
-          className={`settings-modal ${isDark ? 'dark' : ''} w-full max-w-lg rounded-3xl flex flex-col max-h-[88vh] overflow-hidden border-0 outline-none transition-colors duration-300`}
+          className={`settings-modal ${isDark ? 'dark' : ''} w-full max-w-lg rounded-3xl flex flex-col max-h-[88vh] overflow-hidden border-0 outline-none transition-colors duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]`}
           style={{
             backgroundColor: isDark ? '#181715' : '#faf9f5',
             color: isDark ? '#ece6dc' : '#141413',
@@ -191,6 +214,7 @@ const SearchEngineEditorDialog: React.FC<SearchEngineDialogProps> = ({
             </div>
             <button
               type="button"
+              disabled={isSaving}
               onClick={onClose}
               className="w-8 h-8 rounded-full flex items-center justify-center text-[#736e65] dark:text-[#b5b1a8] hover:text-[#141413] dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/[0.08] transition-colors cursor-pointer border-0 outline-none"
               title="Close modal"
@@ -236,7 +260,7 @@ const SearchEngineEditorDialog: React.FC<SearchEngineDialogProps> = ({
                         key={preset.id}
                         type="button"
                         onClick={() => handleSelectTemplate(preset)}
-                        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white dark:bg-white/[0.06] hover:bg-black/5 dark:hover:bg-white/[0.12] text-xs font-medium text-[#141413] dark:text-slate-200 border border-black/5 dark:border-white/5 shadow-xs transition-all cursor-pointer"
+                        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white dark:bg-white/[0.06] hover:bg-black/5 dark:hover:bg-white/[0.12] text-xs font-medium text-[#141413] dark:text-slate-200 border border-black/5 dark:border-white/5 shadow-xs transition-[background-color,color,box-shadow] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer"
                       >
                         <SearchEngineIcon engine={preset} size="sm" />
                         <span>{preset.name}</span>
@@ -259,7 +283,7 @@ const SearchEngineEditorDialog: React.FC<SearchEngineDialogProps> = ({
                     placeholder="e.g. Perplexity AI, ChatGPT, Google, Kagi"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-black/40 text-xs sm:text-sm text-[#141413] dark:text-slate-100 placeholder:text-[#8c827a] dark:placeholder:text-slate-500 border border-black/10 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-[var(--accent-color)]/30 focus:border-[var(--accent-color)] shadow-xs transition-all"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-black/40 text-xs sm:text-sm text-[#141413] dark:text-slate-100 placeholder:text-[#8c827a] dark:placeholder:text-slate-500 border border-black/10 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-[var(--accent-color)]/30 focus:border-[var(--accent-color)] shadow-xs transition-[background-color,border-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)]"
                   />
                 </div>
 
@@ -274,7 +298,7 @@ const SearchEngineEditorDialog: React.FC<SearchEngineDialogProps> = ({
                       placeholder="e.g. https://www.perplexity.ai/search?q=%s"
                       value={url}
                       onChange={(e) => setUrl(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-black/40 text-xs sm:text-sm text-[#141413] dark:text-slate-100 placeholder:text-[#8c827a] dark:placeholder:text-slate-500 border border-black/10 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-[var(--accent-color)]/30 focus:border-[var(--accent-color)] shadow-xs transition-all pr-14"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-black/40 text-xs sm:text-sm text-[#141413] dark:text-slate-100 placeholder:text-[#8c827a] dark:placeholder:text-slate-500 border border-black/10 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-[var(--accent-color)]/30 focus:border-[var(--accent-color)] shadow-xs transition-[background-color,border-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] pr-14"
                     />
                     {url && (
                       <button
@@ -302,7 +326,7 @@ const SearchEngineEditorDialog: React.FC<SearchEngineDialogProps> = ({
                         key={cat}
                         type="button"
                         onClick={() => setCategory(cat)}
-                        className={`py-2 px-2 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center justify-center gap-1.5 border-0 outline-none ${
+                        className={`py-2 px-2 rounded-lg text-xs font-medium transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer flex items-center justify-center gap-1.5 border-0 outline-none ${
                           category === cat
                             ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)] font-semibold shadow-xs'
                             : 'text-[#524f49] dark:text-[#a8a49c] hover:text-[#141413] dark:hover:text-[#faf9f5] hover:bg-black/5 dark:hover:bg-white/[0.06] font-medium'
@@ -335,7 +359,7 @@ const SearchEngineEditorDialog: React.FC<SearchEngineDialogProps> = ({
                       key={mode.id}
                       type="button"
                       onClick={() => setIconMode(mode.id)}
-                      className={`flex items-center justify-center gap-1.5 py-2 px-1 rounded-lg text-xs font-medium transition-all cursor-pointer border-0 outline-none ${
+                      className={`flex items-center justify-center gap-1.5 py-2 px-1 rounded-lg text-xs font-medium transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer border-0 outline-none ${
                         iconMode === mode.id
                           ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)] font-semibold shadow-xs'
                           : 'text-[#524f49] dark:text-[#a8a49c] hover:text-[#141413] dark:hover:text-[#faf9f5] hover:bg-black/5 dark:hover:bg-white/[0.06] font-medium'
@@ -371,7 +395,7 @@ const SearchEngineEditorDialog: React.FC<SearchEngineDialogProps> = ({
                       placeholder="https://example.com/logo.png"
                       value={customIconUrl}
                       onChange={(e) => setCustomIconUrl(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-black/40 text-xs text-[#141413] dark:text-slate-100 placeholder:text-[#8c827a] dark:placeholder:text-slate-500 border border-black/10 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-[var(--accent-color)] shadow-xs transition-all"
+                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-black/40 text-xs text-[#141413] dark:text-slate-100 placeholder:text-[#8c827a] dark:placeholder:text-slate-500 border border-black/10 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-[var(--accent-color)] shadow-xs transition-[background-color,border-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)]"
                     />
                     <p className="text-[11px] text-[#736e65] dark:text-slate-400">
                       Image will be downloaded through canvas and converted into a permanent Base64 Data URL.
@@ -425,7 +449,7 @@ const SearchEngineEditorDialog: React.FC<SearchEngineDialogProps> = ({
               <button
                 type="submit"
                 disabled={isSaving}
-                className="px-5 py-2.5 rounded-xl text-xs font-semibold bg-[var(--accent-color)] hover:opacity-90 text-[var(--accent-contrast,#ffffff)] cursor-pointer transition-all flex items-center gap-1.5 border-0 outline-none shadow-sm"
+                className="px-5 py-2.5 rounded-xl text-xs font-semibold bg-[var(--accent-color)] hover:opacity-90 text-[var(--accent-contrast,#ffffff)] cursor-pointer transition-[background-color,color,opacity,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] flex items-center gap-1.5 border-0 outline-none shadow-sm"
               >
                 {isSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>{isSaving ? 'Baking Icon...' : isEditing ? 'Update Engine' : 'Save Engine'}</span>

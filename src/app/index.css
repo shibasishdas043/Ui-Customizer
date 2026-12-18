@@ -10,7 +10,7 @@
 @font-face {
   font-family: 'Inter';
   src: url('/font/Inter/Inter-VariableFont_opsz,wght.ttf') format('truetype-variations'),
-       url('/font/Inter/Inter-VariableFont_opsz,wght.ttf') format('truetype');
+    url('/font/Inter/Inter-VariableFont_opsz,wght.ttf') format('truetype');
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
@@ -19,7 +19,7 @@
 @font-face {
   font-family: 'Inter';
   src: url('/font/Inter/Inter-Italic-VariableFont_opsz,wght.ttf') format('truetype-variations'),
-       url('/font/Inter/Inter-Italic-VariableFont_opsz,wght.ttf') format('truetype');
+    url('/font/Inter/Inter-Italic-VariableFont_opsz,wght.ttf') format('truetype');
   font-weight: 100 900;
   font-style: italic;
   font-display: swap;
@@ -29,7 +29,7 @@
 @font-face {
   font-family: 'Caveat';
   src: url('/font/Caveat/Caveat-VariableFont_wght.ttf') format('truetype-variations'),
-       url('/font/Caveat/Caveat-VariableFont_wght.ttf') format('truetype');
+    url('/font/Caveat/Caveat-VariableFont_wght.ttf') format('truetype');
   font-weight: 400 700;
   font-style: normal;
   font-display: swap;
@@ -39,7 +39,7 @@
 @font-face {
   font-family: 'Playwrite AR';
   src: url('/font/Playwrite_AR/PlaywriteAR-VariableFont_wght.ttf') format('truetype-variations'),
-       url('/font/Playwrite_AR/PlaywriteAR-VariableFont_wght.ttf') format('truetype');
+    url('/font/Playwrite_AR/PlaywriteAR-VariableFont_wght.ttf') format('truetype');
   font-weight: 100 400;
   font-style: normal;
   font-display: swap;
@@ -72,6 +72,14 @@
     --accent-color: #0081a7;
     --accent-rgb: 0, 129, 167;
     --accent-glow: transparent;
+    --accent-contrast: #ffffff;
+    --accent-btn-bg: #0081a7;
+    --accent-btn-hover: #006f90;
+    --accent-btn-active: #005e7b;
+    --accent-btn-ring: rgba(255, 255, 255, 0.16);
+    --accent-btn-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+    --accent-focus-ring: rgba(0, 129, 167, 0.55);
+    --accent-ink: #38b6d9;
 
     --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     --font-display: 'Outfit', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -83,12 +91,14 @@
     /* Bonjourr & Rea Inspired Subtle Contrast System */
     --text-shadow-interface: 0 1px 2px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.2);
     --text-shadow-strong: 0 1px 3px rgba(0, 0, 0, 0.55), 0 3px 10px rgba(0, 0, 0, 0.28);
+    --text-shadow-subtle: 0 1px 2px rgba(0, 0, 0, 0.35);
     /* Ultra-Smooth Easing Curves (macOS / iOS / Linear inspired) */
     --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
     --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
     --ease-in-out-smooth: cubic-bezier(0.65, 0, 0.35, 1);
-    --transition-smooth: all 0.28s cubic-bezier(0.16, 1, 0.3, 1);
-    --transition-fast: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+    --ease-bounce-soft: cubic-bezier(0.34, 1.35, 0.64, 1);
+    --transition-smooth: background-color 0.28s cubic-bezier(0.16, 1, 0.3, 1), color 0.28s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.28s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+    --transition-fast: background-color 0.18s cubic-bezier(0.16, 1, 0.3, 1), color 0.18s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.18s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.18s cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   :root[data-theme="light"] {
@@ -96,24 +106,28 @@
     --text-shadow-interface: 0 1px 2px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.2);
     --text-shadow-strong: 0 1px 3px rgba(0, 0, 0, 0.55), 0 3px 10px rgba(0, 0, 0, 0.28);
     --text-shadow-subtle: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --text-shadow-subtle: 0 1px 2px rgba(0, 0, 0, 0.35);
   }
 
   :root[data-theme="light"] .text-contrast {
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.2) !important;
   }
+
   :root[data-theme="light"] .text-contrast-strong {
     text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55), 0 3px 10px rgba(0, 0, 0, 0.28) !important;
   }
+
   :root[data-theme="light"] .text-contrast-subtle {
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35) !important;
   }
+
   :root[data-theme="light"] .weather-contrast {
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45) !important;
   }
 
   ::selection {
     background-color: var(--accent-color, #10b981) !important;
-    color: #ffffff !important;
+    color: var(--accent-contrast, #ffffff) !important;
   }
 
   body {
@@ -351,13 +365,16 @@
   width: 6px;
   height: 6px;
 }
+
 ::-webkit-scrollbar-track {
   background: transparent;
 }
+
 ::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.12);
   border-radius: 9999px;
 }
+
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.25);
 }
@@ -447,6 +464,120 @@
   outline: none !important;
 }
 
+/* --------------------------------------------------------------------------
+   ACCENT PALETTE BUTTON & CONTRAST TOKENS (All 5 Palettes × Dark / Light)
+   -------------------------------------------------------------------------- */
+:root[data-accent="ocean"],
+:root[data-accent="indigo"],
+:root[data-accent="violet"] {
+  --accent-btn-bg: #0081a7;
+  --accent-btn-hover: #0093bd;
+  --accent-btn-active: #006c8c;
+  --accent-btn-ring: rgba(255, 255, 255, 0.18);
+  --accent-btn-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
+  --accent-focus-ring: rgba(56, 182, 217, 0.65);
+  --accent-ink: #38b6d9;
+}
+
+:root[data-accent="cyan"],
+:root[data-accent="emerald"] {
+  --accent-btn-bg: #00afb9;
+  --accent-btn-hover: #14c2cc;
+  --accent-btn-active: #00969f;
+  --accent-btn-ring: rgba(8, 35, 38, 0.18);
+  --accent-btn-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  --accent-focus-ring: rgba(0, 175, 185, 0.65);
+  --accent-ink: #22d3dc;
+}
+
+:root[data-accent="cream"] {
+  --accent-btn-bg: #fdfcdc;
+  --accent-btn-hover: #ffffff;
+  --accent-btn-active: #f0edbd;
+  --accent-btn-ring: rgba(31, 29, 20, 0.18);
+  --accent-btn-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+  --accent-focus-ring: rgba(253, 252, 220, 0.72);
+  --accent-ink: #fdfcdc;
+}
+
+:root[data-accent="peach"],
+:root[data-accent="amber"] {
+  --accent-btn-bg: #fed9b7;
+  --accent-btn-hover: #ffe6cf;
+  --accent-btn-active: #f5c397;
+  --accent-btn-ring: rgba(36, 24, 15, 0.18);
+  --accent-btn-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+  --accent-focus-ring: rgba(254, 217, 183, 0.7);
+  --accent-ink: #fed9b7;
+}
+
+:root[data-accent="coral"],
+:root[data-accent="rose"] {
+  --accent-btn-bg: #f07167;
+  --accent-btn-hover: #f5857c;
+  --accent-btn-active: #df5b50;
+  --accent-btn-ring: rgba(35, 15, 14, 0.18);
+  --accent-btn-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  --accent-focus-ring: rgba(240, 113, 103, 0.65);
+  --accent-ink: #ff8c83;
+}
+
+/* Light theme grounded button fills, crisp hairline rings, and AA+ text ink */
+:root[data-theme="light"][data-accent="ocean"],
+:root[data-theme="light"][data-accent="indigo"],
+:root[data-theme="light"][data-accent="violet"] {
+  --accent-btn-bg: #00769a;
+  --accent-btn-hover: #006483;
+  --accent-btn-active: #00546e;
+  --accent-btn-ring: rgba(0, 56, 74, 0.22);
+  --accent-btn-shadow: 0 1px 3px rgba(0, 68, 90, 0.22);
+  --accent-focus-ring: rgba(0, 118, 154, 0.45);
+  --accent-ink: #006785;
+}
+
+:root[data-theme="light"][data-accent="cyan"],
+:root[data-theme="light"][data-accent="emerald"] {
+  --accent-btn-bg: #00afb9;
+  --accent-btn-hover: #009da6;
+  --accent-btn-active: #008991;
+  --accent-btn-ring: rgba(0, 92, 98, 0.28);
+  --accent-btn-shadow: 0 1px 3px rgba(0, 92, 98, 0.18);
+  --accent-focus-ring: rgba(0, 138, 146, 0.48);
+  --accent-ink: #00757c;
+}
+
+:root[data-theme="light"][data-accent="cream"] {
+  --accent-btn-bg: #f1eab0;
+  --accent-btn-hover: #e8de94;
+  --accent-btn-active: #ddd27d;
+  --accent-btn-ring: rgba(111, 101, 33, 0.44);
+  --accent-btn-shadow: 0 1px 3px rgba(60, 52, 16, 0.14);
+  --accent-focus-ring: rgba(111, 101, 33, 0.5);
+  --accent-ink: #6f6521;
+}
+
+:root[data-theme="light"][data-accent="peach"],
+:root[data-theme="light"][data-accent="amber"] {
+  --accent-btn-bg: #f8c89d;
+  --accent-btn-hover: #f2b782;
+  --accent-btn-active: #eaa86d;
+  --accent-btn-ring: rgba(143, 82, 34, 0.36);
+  --accent-btn-shadow: 0 1px 3px rgba(84, 46, 18, 0.14);
+  --accent-focus-ring: rgba(143, 82, 34, 0.45);
+  --accent-ink: #8f5222;
+}
+
+:root[data-theme="light"][data-accent="coral"],
+:root[data-theme="light"][data-accent="rose"] {
+  --accent-btn-bg: #f07167;
+  --accent-btn-hover: #e75e53;
+  --accent-btn-active: #d94d42;
+  --accent-btn-ring: rgba(145, 42, 34, 0.28);
+  --accent-btn-shadow: 0 1px 3px rgba(120, 34, 28, 0.18);
+  --accent-focus-ring: rgba(178, 59, 50, 0.48);
+  --accent-ink: #b23b32;
+}
+
 /* Strict Zero Glow, Zero Border & Zero Outline Policy for Settings Modal (Claude DESIGN.md) */
 .settings-modal,
 .settings-modal *,
@@ -455,10 +586,15 @@
   outline: none !important;
   box-shadow: none !important;
   text-shadow: none !important;
-  filter: none !important;
   border: none !important;
   border-width: 0 !important;
   border-color: transparent !important;
+}
+
+.settings-modal *:not(img):not(svg):not([data-allow-filter]),
+.settings-modal *::before,
+.settings-modal *::after {
+  filter: none !important;
 }
 
 /* Modal Shell Backdrop Elevation (Neutral, Non-Colored Shadow) */
@@ -495,32 +631,34 @@
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: var(--accent-color) !important;
+  background: var(--accent-btn-bg, var(--accent-color)) !important;
   border: none !important;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35) !important;
+  box-shadow: inset 0 0 0 1px var(--accent-btn-ring), 0 2px 6px rgba(0, 0, 0, 0.32) !important;
   cursor: pointer;
-  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s ease;
 }
 
 .settings-modal input[type="range"]::-webkit-slider-thumb:hover {
   transform: scale(1.2);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45) !important;
+  background: var(--accent-btn-hover, var(--accent-color)) !important;
+  box-shadow: inset 0 0 0 1px var(--accent-btn-ring), 0 4px 12px rgba(0, 0, 0, 0.42) !important;
 }
 
 .settings-modal input[type="range"]::-moz-range-thumb {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: var(--accent-color) !important;
+  background: var(--accent-btn-bg, var(--accent-color)) !important;
   border: none !important;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35) !important;
+  box-shadow: inset 0 0 0 1px var(--accent-btn-ring), 0 2px 6px rgba(0, 0, 0, 0.32) !important;
   cursor: pointer;
-  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s ease;
 }
 
 .settings-modal input[type="range"]::-moz-range-thumb:hover {
   transform: scale(1.2);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45) !important;
+  background: var(--accent-btn-hover, var(--accent-color)) !important;
+  box-shadow: inset 0 0 0 1px var(--accent-btn-ring), 0 4px 12px rgba(0, 0, 0, 0.42) !important;
 }
 
 /* --------------------------------------------------------------------------
@@ -619,10 +757,10 @@
 
 /* Default Search Engine Row Wash */
 [data-settings-theme="light"] div[class*="bg-[var(--accent-color)]/15"] {
-  background-color: #fee2e2 !important;
+  background-color: color-mix(in srgb, var(--accent-btn-bg, #0081a7) 22%, transparent) !important;
   border: none !important;
   outline: none !important;
-  box-shadow: 0 1px 3px rgba(20, 20, 19, 0.07) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-btn-ring) 65%, transparent), 0 1px 3px rgba(20, 20, 19, 0.06) !important;
 }
 
 [data-settings-theme="light"] div[class*="bg-[var(--accent-color)]/15"] .font-mono {
@@ -685,7 +823,7 @@
 /* "Manage & Customize Links" Button */
 [data-settings-theme="light"] button[class*="py-2.5"][class*="text-[var(--accent-color)]"] {
   background-color: #ffffff !important;
-  color: var(--accent-color) !important;
+  color: var(--accent-ink) !important;
   font-weight: 700 !important;
   box-shadow: 0 1px 3px rgba(20, 20, 19, 0.08) !important;
 }
@@ -796,7 +934,7 @@
 }
 
 [data-settings-theme="light"] .glass-dropdown-menu button[aria-selected="true"] {
-  background-color: var(--accent-color) !important;
+  background-color: var(--accent-btn-bg) !important;
   color: var(--accent-contrast, #ffffff) !important;
   font-weight: 700 !important;
 }
@@ -874,15 +1012,144 @@
 }
 
 [data-settings-theme="dark"] .glass-dropdown-menu button[aria-selected="true"] {
-  background-color: var(--accent-color) !important;
+  background-color: var(--accent-btn-bg) !important;
   color: var(--accent-contrast, #ffffff) !important;
   font-weight: 700 !important;
+}
+
+/* Unified polished styling for every filled accent button, badge, pill, swatch & toggle (after light/dark overrides) */
+.settings-modal button[class*="bg-[var(--accent-color)]"]:not([class*="bg-[var(--accent-color)]/"]),
+.settings-modal span[class*="bg-[var(--accent-color)]"]:not([class*="bg-[var(--accent-color)]/"]),
+.settings-modal .glass-dropdown-menu button[aria-selected="true"] {
+  background-color: var(--accent-btn-bg) !important;
+  color: var(--accent-contrast) !important;
+  box-shadow: inset 0 0 0 1px var(--accent-btn-ring), var(--accent-btn-shadow) !important;
+  transition: background-color 320ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 320ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 320ms cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+/* Keep transform strictly managed by Framer Motion layoutId="activeTabPill" (no CSS transform transition fighting spring) */
+.settings-modal [data-accent-pill="true"] {
+  background-color: var(--accent-btn-bg) !important;
+  color: var(--accent-contrast) !important;
+  box-shadow: inset 0 0 0 1px var(--accent-btn-ring), var(--accent-btn-shadow) !important;
+  transition: background-color 320ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 320ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 320ms cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+.settings-modal button[class*="bg-[var(--accent-color)]"]:not([class*="bg-[var(--accent-color)]/"]) *,
+.settings-modal span[class*="bg-[var(--accent-color)]"]:not([class*="bg-[var(--accent-color)]/"]) *,
+.settings-modal .glass-dropdown-menu button[aria-selected="true"] * {
+  color: var(--accent-contrast) !important;
+  transition: color 320ms cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+.settings-modal [data-settings-tab="true"] svg {
+  transition: color 320ms cubic-bezier(0.16, 1, 0.3, 1), stroke 320ms cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+.settings-modal button[class*="bg-[var(--accent-color)]"]:not([class*="bg-[var(--accent-color)]/"]):hover:not(:disabled),
+.settings-modal .glass-dropdown-menu button[aria-selected="true"]:hover:not(:disabled) {
+  background-color: var(--accent-btn-hover) !important;
+  color: var(--accent-contrast) !important;
+  opacity: 1 !important;
+}
+
+.settings-modal button[class*="bg-[var(--accent-color)]"]:not([class*="bg-[var(--accent-color)]/"]):active:not(:disabled) {
+  background-color: var(--accent-btn-active) !important;
+  transform: scale(0.98);
+}
+
+.settings-modal button[class*="bg-[var(--accent-color)]"]:not([class*="bg-[var(--accent-color)]/"]):focus-visible,
+.settings-modal [data-accent-swatch="true"]:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--accent-btn-ring), 0 0 0 2px var(--accent-focus-ring) !important;
+}
+
+/* Active swatch & toggle switch crispness (exempt from zero-border reset) */
+.settings-modal [data-accent-swatch="true"] {
+  box-shadow: inset 0 0 0 1px var(--swatch-ring, rgba(0, 0, 0, 0.12)) !important;
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 180ms ease,
+    box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+.settings-modal [data-accent-swatch="true"][aria-pressed="true"] {
+  box-shadow: 0 0 0 2.5px var(--swatch-offset, #22201d), 0 0 0 4.5px var(--swatch-active-ring, rgba(255, 255, 255, 0.72)) !important;
+}
+
+.settings-modal [data-accent-swatch="true"]:hover:not([aria-pressed="true"]) {
+  box-shadow: inset 0 0 0 1.5px var(--swatch-active-ring, rgba(255, 255, 255, 0.5)) !important;
+}
+
+.settings-modal input:checked+[data-accent-toggle="true"] {
+  background-color: var(--accent-btn-bg) !important;
+  box-shadow: inset 0 0 0 1px var(--accent-btn-ring) !important;
+}
+
+.settings-modal input:checked+[data-accent-toggle="true"]::after {
+  background-color: var(--accent-contrast) !important;
+}
+
+/* Ensure readable accent text/icons on neutral light-mode surfaces (fixes cream/peach invisibility) */
+[data-settings-theme="light"] [class*="text-[var(--accent-color)]"]:not([class*="bg-[var(--accent-color)]"]) {
+  color: var(--accent-ink) !important;
+  transition: color 320ms cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+/* Smooth theme & accent palette transitions across settings chrome (never touches transform to avoid fighting Framer Motion) */
+.settings-modal,
+.settings-modal aside,
+.settings-modal .settings-card,
+.settings-modal h1,
+.settings-modal h2,
+.settings-modal h3,
+.settings-modal h4,
+.settings-modal p,
+.settings-modal label,
+.settings-modal input[type="text"],
+.settings-modal input[type="number"],
+.settings-modal input[type="url"],
+.settings-modal textarea,
+.settings-modal select,
+.settings-modal .glass-dropdown-trigger,
+.settings-modal .glass-dropdown-menu {
+  transition: background-color 300ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 300ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 300ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 300ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.settings-modal input[type="range"]::-webkit-slider-runnable-track {
+  transition: background-color 250ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.settings-modal [data-accent-toggle="true"] {
+  transition: background-color 280ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 280ms cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+.settings-modal [data-accent-toggle="true"]::after {
+  transition: transform 280ms cubic-bezier(0.34, 1.35, 0.64, 1),
+    background-color 280ms cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+/* Smooth glass surface backdrop transitions on startpage theme changes */
+.glass-surface--fallback,
+.glass-surface--svg,
+.glass-surface__frame,
+.glass-surface__backdrop {
+  transition: background-color 300ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 300ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 /* Scrollbar Customization */
 .settings-modal ::-webkit-scrollbar-thumb {
   background: var(--settings-scrollbar-thumb) !important;
 }
+
 .settings-modal ::-webkit-scrollbar-thumb:hover {
   background: var(--settings-scrollbar-hover) !important;
 }
@@ -892,6 +1159,7 @@
   from {
     transform: rotate(0deg);
   }
+
   to {
     transform: rotate(360deg);
   }
@@ -902,6 +1170,7 @@
   0% {
     transform: translate3d(0, 0, 0);
   }
+
   100% {
     transform: translate3d(-50%, 0, 0);
   }
@@ -917,4 +1186,13 @@
   transform: translate3d(0, 0, 0);
 }
 
-
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

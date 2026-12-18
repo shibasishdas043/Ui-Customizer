@@ -2,13 +2,12 @@
  * Multi-provider favicon & thumbnail utilities
  */
 
+import { normalizeSafeHttpUrl } from '../../../shared'
+
 export function normalizeUrl(url: string): string {
-  let formatted = url.trim()
+  const formatted = url.trim()
   if (!formatted) return ''
-  if (!/^https?:\/\//i.test(formatted)) {
-    formatted = `https://${formatted}`
-  }
-  return formatted
+  return normalizeSafeHttpUrl(formatted) ?? ''
 }
 
 export function extractHostname(url: string): string {
@@ -50,10 +49,10 @@ export function getFaviconUrl(
 export function getInitial(title: string, url: string): string {
   const cleanTitle = title.trim()
   if (cleanTitle) {
-    return cleanTitle.charAt(0).toUpperCase()
+    return (Array.from(cleanTitle)[0] || '?').toUpperCase()
   }
   const host = extractHostname(url)
-  return host ? host.charAt(0).toUpperCase() : '?'
+  return host ? (Array.from(host)[0] || '?').toUpperCase() : '?'
 }
 
 /**

@@ -125,6 +125,12 @@ const SOLID_PRESETS = [
 
 export const WallpaperTab: React.FC<WallpaperTabProps> = ({ settings, onUpdate }) => {
   const [isCycling, setIsCycling] = useState(false)
+  const [collectionDraft, setCollectionDraft] = useState(
+    settings.customCollectionId ?? settings.unsplashCollectionId ?? '',
+  )
+  const [searchDraft, setSearchDraft] = useState(settings.customSearchQuery || '')
+  const [subredditDraft, setSubredditDraft] = useState(settings.redditSubreddit || '')
+  const [customUrlDraft, setCustomUrlDraft] = useState(settings.customBackgroundUrl || '')
 
   const provider: BackgroundProvider =
     settings.backgroundProvider ||
@@ -134,45 +140,61 @@ export const WallpaperTab: React.FC<WallpaperTabProps> = ({ settings, onUpdate }
       ? 'custom_url'
       : 'default')
 
-  const handleNextBackground = useCallback(async () => {
-    setIsCycling(true)
-    try {
-      const activeUrl = settings.currentPhoto?.url || settings.currentUnsplashPhoto?.url
-      const next = await getNextPhotoForProvider({
-        provider,
-        defaultCategory: settings.defaultCategory || 'all',
-        customCollectionId: settings.customCollectionId || settings.unsplashCollectionId || DEFAULT_COLLECTIONS.nature.id,
-        customSearchQuery:
-          provider === 'wallhaven' || provider === 'reddit'
-            ? (settings.customSearchQuery || '')
-            : (settings.customSearchQuery || 'nature, mountains'),
-        redditSubreddit: settings.redditSubreddit || 'wallpapers',
-        customBackgroundUrl: settings.customBackgroundUrl,
-        localImageDataUrl: settings.localImageDataUrl,
-        currentPhotoUrl: activeUrl,
-      })
-
-      const now = Date.now()
+  const handleNextBackground = useCallback(
+    async (overrides?: Partial<CustomizerSettings>) => {
+      setIsCycling(true)
       try {
-        sessionStorage.setItem('aura_tab_session_photo_v1', JSON.stringify(next))
-        sessionStorage.setItem('aura_manual_cycle_request', now.toString())
-      } catch {}
+        const merged = overrides ? { ...settings, ...overrides } : settings
+        const activeUrl = merged.currentPhoto?.url || merged.currentUnsplashPhoto?.url
+        const next = await getNextPhotoForProvider({
+          provider,
+          defaultCategory: merged.defaultCategory || 'all',
+          customCollectionId:
+            merged.customCollectionId || merged.unsplashCollectionId || DEFAULT_COLLECTIONS.nature.id,
+          customSearchQuery:
+            provider === 'wallhaven' || provider === 'reddit'
+              ? (merged.customSearchQuery || '')
+              : (merged.customSearchQuery || 'nature, mountains'),
+          redditSubreddit: merged.redditSubreddit || 'wallpapers',
+          customBackgroundUrl: merged.customBackgroundUrl,
+          localImageDataUrl: merged.localImageDataUrl,
+          currentPhotoUrl: activeUrl,
+        })
 
-      onUpdate({
-        currentPhoto: next,
-        currentUnsplashPhoto: next,
-        lastWallpaperChange: now,
-      })
-    } catch (err) {
-      console.warn('Failed to cycle wallpaper:', err)
-    } finally {
-      setIsCycling(false)
-    }
-  }, [provider, settings, onUpdate])
+        const now = Date.now()
+        try {
+          sessionStorage.setItem('aura_tab_session_photo_v1', JSON.stringify(next))
+          sessionStorage.setItem('aura_manual_cycle_request', now.toString())
+        } catch {}
+
+        onUpdate({
+          ...overrides,
+          currentPhoto: next,
+          currentUnsplashPhoto: next,
+          lastWallpaperChange: now,
+        })
+      } catch (err) {
+        console.warn('Failed to cycle wallpaper:', err)
+      } finally {
+        setIsCycling(false)
+      }
+    },
+    [provider, settings, onUpdate],
+  )
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
+    e.target.value = ''
     if (!file) return
+
+    if (!file.type.startsWith('image/')) {
+      alert('Please select a valid image file (PNG, JPG, WebP, etc.).')
+      return
+    }
+    if (file.size > 3 * 1024 * 1024) {
+      alert('Please select an image under 3MB so your settings storage quota is not exceeded.')
+      return
+    }
 
     const reader = new FileReader()
     reader.onload = (event) => {
@@ -227,10 +249,9 @@ export const WallpaperTab: React.FC<WallpaperTabProps> = ({ settings, onUpdate }
                 key={cat}
                 type="button"
                 onClick={() => {
-                  onUpdate({ defaultCategory: cat })
-                  handleNextBackground()
+                  void handleNextBackground({ defaultCategory: cat })
                 }}
-                className={`py-2 px-2.5 rounded-xl font-semibold text-[11px] transition-all cursor-pointer text-center capitalize border-0 outline-none ${
+                className={`py-2 px-2.5 rounded-xl font-semibold text-[11px] transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer text-center capitalize border-0 outline-none ${
                   (settings.defaultCategory || 'all') === cat
                     ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)]'
                     : 'bg-white dark:bg-white/[0.04] text-[#141413] dark:text-[#ece6dc] hover:bg-[#f5f0e8] dark:hover:bg-white/[0.08] dark:hover:text-[#faf9f5] shadow-xs'
@@ -257,22 +278,26 @@ export const WallpaperTab: React.FC<WallpaperTabProps> = ({ settings, onUpdate }
           </div>
           <input
             type="text"
-            value={settings.customCollectionId ?? settings.unsplashCollectionId ?? ''}
-            onChange={(e) => {
-              const val = e.target.value
-              const cleaned = cleanCollectionId(val)
-              onUpdate({
-                customCollectionId: val,
-                unsplashCollectionId: cleaned || val,
-              })
-            }}
+            value={collectionDraft}
+            onChange={(e) => setCollectionDraft(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
-                handleNextBackground()
+                const cleaned = cleanCollectionId(collectionDraft)
+                void handleNextBackground({
+                  customCollectionId: collectionDraft,
+                  unsplashCollectionId: cleaned || collectionDraft,
+                })
               }
             }}
             onBlur={() => {
-              handleNextBackground()
+              const prev = settings.customCollectionId ?? settings.unsplashCollectionId ?? ''
+              if (collectionDraft !== prev) {
+                const cleaned = cleanCollectionId(collectionDraft)
+                void handleNextBackground({
+                  customCollectionId: collectionDraft,
+                  unsplashCollectionId: cleaned || collectionDraft,
+                })
+              }
             }}
             placeholder="e.g. 9968899 or https://unsplash.com/collections/..."
             className="h-10 w-full px-3.5 rounded-xl bg-white dark:bg-white/[0.04] text-xs font-mono text-[#141413] dark:text-[#ece6dc] placeholder:text-[#524f49] dark:placeholder:text-[#a8a49c] outline-none border-0 shadow-xs"
@@ -294,15 +319,17 @@ export const WallpaperTab: React.FC<WallpaperTabProps> = ({ settings, onUpdate }
           </div>
           <input
             type="text"
-            value={settings.customSearchQuery || ''}
-            onChange={(e) => onUpdate({ customSearchQuery: e.target.value })}
+            value={searchDraft}
+            onChange={(e) => setSearchDraft(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
-                handleNextBackground()
+                void handleNextBackground({ customSearchQuery: searchDraft })
               }
             }}
             onBlur={() => {
-              handleNextBackground()
+              if (searchDraft !== (settings.customSearchQuery || '')) {
+                void handleNextBackground({ customSearchQuery: searchDraft })
+              }
             }}
             placeholder="e.g. nature, minimal, architecture"
             className="h-10 w-full px-3.5 rounded-xl bg-white dark:bg-white/[0.04] text-xs text-[#141413] dark:text-[#ece6dc] placeholder:text-[#524f49] dark:placeholder:text-[#a8a49c] outline-none border-0 shadow-xs"
@@ -324,15 +351,17 @@ export const WallpaperTab: React.FC<WallpaperTabProps> = ({ settings, onUpdate }
           </div>
           <input
             type="text"
-            value={settings.customSearchQuery || ''}
-            onChange={(e) => onUpdate({ customSearchQuery: e.target.value })}
+            value={searchDraft}
+            onChange={(e) => setSearchDraft(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
-                handleNextBackground()
+                void handleNextBackground({ customSearchQuery: searchDraft })
               }
             }}
             onBlur={() => {
-              handleNextBackground()
+              if (searchDraft !== (settings.customSearchQuery || '')) {
+                void handleNextBackground({ customSearchQuery: searchDraft })
+              }
             }}
             placeholder="e.g. cyberpunk, nature, minimal, anime, space"
             className="h-10 w-full px-3.5 rounded-xl bg-white dark:bg-white/[0.04] text-xs text-[#141413] dark:text-[#ece6dc] placeholder:text-[#524f49] dark:placeholder:text-[#a8a49c] outline-none border-0 shadow-xs"
@@ -344,10 +373,10 @@ export const WallpaperTab: React.FC<WallpaperTabProps> = ({ settings, onUpdate }
                 key={tag}
                 type="button"
                 onClick={() => {
-                  onUpdate({ customSearchQuery: tag })
-                  handleNextBackground()
+                  setSearchDraft(tag)
+                  void handleNextBackground({ customSearchQuery: tag })
                 }}
-                className={`px-2.5 py-1 rounded-xl text-[10px] font-semibold transition-all cursor-pointer capitalize border-0 outline-none ${
+                className={`px-2.5 py-1 rounded-xl text-[10px] font-semibold transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer capitalize border-0 outline-none ${
                   settings.customSearchQuery?.toLowerCase() === tag
                     ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)]'
                     : 'bg-white dark:bg-white/[0.04] text-[#141413] dark:text-[#ece6dc] hover:bg-[#f5f0e8] dark:hover:bg-white/[0.08] dark:hover:text-[#faf9f5] shadow-xs'
@@ -407,10 +436,10 @@ export const WallpaperTab: React.FC<WallpaperTabProps> = ({ settings, onUpdate }
                 key={sub.id}
                 type="button"
                 onClick={() => {
-                  onUpdate({ redditSubreddit: sub.id })
-                  handleNextBackground()
+                  setSubredditDraft(sub.id)
+                  void handleNextBackground({ redditSubreddit: sub.id })
                 }}
-                className={`py-1.5 px-2 rounded-xl text-[10px] font-semibold transition-all cursor-pointer text-center truncate border-0 outline-none ${
+                className={`py-1.5 px-2 rounded-xl text-[10px] font-semibold transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer text-center truncate border-0 outline-none ${
                   (settings.redditSubreddit || 'wallpapers') === sub.id
                     ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)]'
                     : 'bg-white dark:bg-white/[0.04] text-[#141413] dark:text-[#ece6dc] hover:bg-[#f5f0e8] dark:hover:bg-white/[0.08] dark:hover:text-[#faf9f5] shadow-xs'
@@ -427,12 +456,16 @@ export const WallpaperTab: React.FC<WallpaperTabProps> = ({ settings, onUpdate }
               <span className="text-[#383531] dark:text-[#cfc4b2] font-mono text-xs pl-1 font-semibold">r/</span>
               <input
                 type="text"
-                value={settings.redditSubreddit || ''}
-                onChange={(e) => onUpdate({ redditSubreddit: e.target.value.replace(/^r\//i, '') })}
+                value={subredditDraft}
+                onChange={(e) => setSubredditDraft(e.target.value.replace(/^r\//i, ''))}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleNextBackground()
+                  if (e.key === 'Enter') void handleNextBackground({ redditSubreddit: subredditDraft })
                 }}
-                onBlur={() => handleNextBackground()}
+                onBlur={() => {
+                  if (subredditDraft !== (settings.redditSubreddit || '')) {
+                    void handleNextBackground({ redditSubreddit: subredditDraft })
+                  }
+                }}
                 placeholder="e.g. wallpapers, EarthPorn, ImaginaryLandscapes"
                 className="h-10 w-full px-3.5 rounded-xl bg-white dark:bg-white/[0.04] text-xs font-mono text-[#141413] dark:text-[#ece6dc] placeholder:text-[#524f49] dark:placeholder:text-[#a8a49c] outline-none border-0 shadow-xs"
               />
@@ -443,12 +476,16 @@ export const WallpaperTab: React.FC<WallpaperTabProps> = ({ settings, onUpdate }
             <label className="block text-[11px] font-bold text-[#141413] dark:text-[#cfc4b2]">Keywords (Optional Search)</label>
             <input
               type="text"
-              value={settings.customSearchQuery || ''}
-              onChange={(e) => onUpdate({ customSearchQuery: e.target.value })}
+              value={searchDraft}
+              onChange={(e) => setSearchDraft(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') handleNextBackground()
+                if (e.key === 'Enter') void handleNextBackground({ customSearchQuery: searchDraft })
               }}
-              onBlur={() => handleNextBackground()}
+              onBlur={() => {
+                if (searchDraft !== (settings.customSearchQuery || '')) {
+                  void handleNextBackground({ customSearchQuery: searchDraft })
+                }
+              }}
               placeholder="e.g. sunset, dark, mountain"
               className="h-10 w-full px-3.5 rounded-xl bg-white dark:bg-white/[0.04] text-xs text-[#141413] dark:text-[#ece6dc] placeholder:text-[#524f49] dark:placeholder:text-[#a8a49c] outline-none border-0 shadow-xs"
             />
@@ -471,17 +508,11 @@ export const WallpaperTab: React.FC<WallpaperTabProps> = ({ settings, onUpdate }
           </div>
           <input
             type="text"
-            value={settings.customBackgroundUrl || ''}
-            onChange={(e) =>
-              onUpdate({
-                customBackgroundUrl: e.target.value,
-                backgroundProvider: 'custom_url',
-                backgroundType: 'custom',
-              })
-            }
+            value={customUrlDraft}
+            onChange={(e) => setCustomUrlDraft(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
-                const target = (e.target as HTMLInputElement).value.trim()
+                const target = customUrlDraft.trim()
                 onUpdate({
                   customBackgroundUrl: target,
                   backgroundProvider: 'custom_url',
@@ -490,14 +521,16 @@ export const WallpaperTab: React.FC<WallpaperTabProps> = ({ settings, onUpdate }
                 })
               }
             }}
-            onBlur={(e) => {
-              const target = e.target.value.trim()
-              onUpdate({
-                customBackgroundUrl: target,
-                backgroundProvider: 'custom_url',
-                backgroundType: 'custom',
-                lastWallpaperChange: Date.now(),
-              })
+            onBlur={() => {
+              const target = customUrlDraft.trim()
+              if (target !== (settings.customBackgroundUrl || '').trim()) {
+                onUpdate({
+                  customBackgroundUrl: target,
+                  backgroundProvider: 'custom_url',
+                  backgroundType: 'custom',
+                  lastWallpaperChange: Date.now(),
+                })
+              }
             }}
             placeholder="e.g. https://images.unsplash.com/... or https://example.com/photo.jpg"
             className="h-10 w-full px-3.5 rounded-xl bg-white dark:bg-white/[0.04] text-xs font-mono text-[#141413] dark:text-[#ece6dc] placeholder:text-[#524f49] dark:placeholder:text-[#a8a49c] outline-none border-0 shadow-xs"
@@ -514,7 +547,7 @@ export const WallpaperTab: React.FC<WallpaperTabProps> = ({ settings, onUpdate }
           <label className="block text-[11px] font-bold uppercase tracking-[1.5px] text-[#141413] dark:text-[#cfc4b2]">
             Local Image File
           </label>
-          <label className="flex items-center justify-center gap-2 p-3.5 rounded-xl bg-white dark:bg-white/[0.04] hover:bg-[#f5f0e8] dark:hover:bg-white/[0.08] cursor-pointer transition-all shadow-xs border-0 outline-none">
+          <label className="flex items-center justify-center gap-2 p-3.5 rounded-xl bg-white dark:bg-white/[0.04] hover:bg-[#f5f0e8] dark:hover:bg-white/[0.08] cursor-pointer transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] shadow-xs border-0 outline-none">
             <Upload className="w-4 h-4 text-[var(--accent-color)]" />
             <span className="text-xs font-semibold text-[#141413] dark:text-[#ece6dc]">Choose image from your computer</span>
             <input
@@ -551,7 +584,7 @@ export const WallpaperTab: React.FC<WallpaperTabProps> = ({ settings, onUpdate }
                     backgroundType: 'color',
                   })
                 }
-                className={`p-2 rounded-xl text-[11px] font-semibold flex items-center gap-2 cursor-pointer transition-all border-0 outline-none ${
+                className={`p-2 rounded-xl text-[11px] font-semibold flex items-center gap-2 cursor-pointer transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] border-0 outline-none ${
                   settings.solidColor === color.hex
                     ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)]'
                     : 'bg-white dark:bg-white/5 text-[#141413] dark:text-slate-300 hover:bg-[#f5f0e8] dark:hover:bg-white/10 shadow-xs'
@@ -583,7 +616,7 @@ export const WallpaperTab: React.FC<WallpaperTabProps> = ({ settings, onUpdate }
       )}
 
       {/* 8. CHANGE FREQUENCY & NEXT BACKGROUND (Bonjourr Architecture) */}
-      {provider !== 'solid_color' && provider !== 'local_file' && (
+      {provider !== 'solid_color' && provider !== 'local_file' && provider !== 'custom_url' && (
         <div className="p-4 rounded-2xl bg-white/[0.03] space-y-3">
           <label htmlFor="frequency-select" className="block text-[11px] font-bold uppercase tracking-[1.5px] text-[#141413] dark:text-[#cfc4b2]">
             Change Frequency
@@ -618,9 +651,9 @@ export const WallpaperTab: React.FC<WallpaperTabProps> = ({ settings, onUpdate }
 
           <button
             type="button"
-            onClick={handleNextBackground}
+            onClick={() => void handleNextBackground()}
             disabled={isCycling}
-            className="w-full h-10 flex items-center justify-center gap-2 rounded-xl text-xs font-semibold bg-white dark:bg-white/[0.04] text-[#141413] dark:text-[#ece6dc] hover:bg-[#faf9f5] dark:hover:bg-white/[0.08] dark:hover:text-[#faf9f5] shadow-xs cursor-pointer transition-all border-0 outline-none disabled:opacity-50 active:scale-[0.99]"
+            className="w-full h-10 flex items-center justify-center gap-2 rounded-xl text-xs font-semibold bg-white dark:bg-white/[0.04] text-[#141413] dark:text-[#ece6dc] hover:bg-[#faf9f5] dark:hover:bg-white/[0.08] dark:hover:text-[#faf9f5] shadow-xs cursor-pointer transition-[background-color,color,box-shadow,transform,opacity] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] border-0 outline-none disabled:opacity-50 active:scale-[0.99]"
           >
             <RefreshCw className={`w-3.5 h-3.5 text-[var(--accent-color)] ${isCycling ? 'animate-spin' : ''}`} />
             <span>Load Next Background</span>
@@ -646,7 +679,7 @@ export const WallpaperTab: React.FC<WallpaperTabProps> = ({ settings, onUpdate }
             <button
               type="button"
               onClick={() => onUpdate({ wallpaperBase: 'window' as WallpaperBaseMode })}
-              className={`py-2 px-3 rounded-xl text-center font-semibold text-[11px] transition-all cursor-pointer border-0 outline-none ${
+              className={`py-2 px-3 rounded-xl text-center font-semibold text-[11px] transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer border-0 outline-none ${
                 (settings.wallpaperBase || 'window') === 'window'
                   ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)]'
                   : 'bg-white dark:bg-white/[0.04] text-[#141413] dark:text-[#ece6dc] hover:bg-[#f5f0e8] dark:hover:bg-white/[0.08] dark:hover:text-[#faf9f5] shadow-xs'
@@ -657,7 +690,7 @@ export const WallpaperTab: React.FC<WallpaperTabProps> = ({ settings, onUpdate }
             <button
               type="button"
               onClick={() => onUpdate({ wallpaperBase: 'screen' as WallpaperBaseMode })}
-              className={`py-2 px-3 rounded-xl text-center font-semibold text-[11px] transition-all cursor-pointer border-0 outline-none ${
+              className={`py-2 px-3 rounded-xl text-center font-semibold text-[11px] transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer border-0 outline-none ${
                 settings.wallpaperBase === 'screen'
                   ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)]'
                   : 'bg-white dark:bg-white/[0.04] text-[#141413] dark:text-[#ece6dc] hover:bg-[#f5f0e8] dark:hover:bg-white/[0.08] dark:hover:text-[#faf9f5] shadow-xs'
@@ -702,7 +735,7 @@ export const WallpaperTab: React.FC<WallpaperTabProps> = ({ settings, onUpdate }
                 key={mode.id}
                 type="button"
                 onClick={() => onUpdate({ wallpaperFit: mode.id as WallpaperFitMode })}
-                className={`py-2 px-1 rounded-xl text-center font-semibold text-[11px] transition-all cursor-pointer border-0 outline-none ${
+                className={`py-2 px-1 rounded-xl text-center font-semibold text-[11px] transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer border-0 outline-none ${
                   (settings.wallpaperFit || 'cover') === mode.id
                     ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)]'
                     : 'bg-white dark:bg-white/[0.04] text-[#141413] dark:text-[#ece6dc] hover:bg-[#f5f0e8] dark:hover:bg-white/[0.08] dark:hover:text-[#faf9f5] shadow-xs'
@@ -742,7 +775,7 @@ export const WallpaperTab: React.FC<WallpaperTabProps> = ({ settings, onUpdate }
                 key={z}
                 type="button"
                 onClick={() => onUpdate({ wallpaperZoom: z })}
-                className={`flex-1 py-1 px-1 rounded-lg text-[10px] font-semibold transition-all cursor-pointer border-0 outline-none ${
+                className={`flex-1 py-1 px-1 rounded-lg text-[10px] font-semibold transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer border-0 outline-none ${
                   (settings.wallpaperZoom ?? 100) === z
                     ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)]'
                     : 'bg-white dark:bg-white/[0.04] text-[#141413] dark:text-[#ece6dc] hover:bg-[#f5f0e8] dark:hover:bg-white/[0.08] dark:hover:text-[#faf9f5] shadow-xs'
@@ -813,7 +846,7 @@ export const WallpaperTab: React.FC<WallpaperTabProps> = ({ settings, onUpdate }
                     wallpaperPosition: item.pos,
                   })
                 }
-                className={`py-1.5 px-2 rounded-xl text-center font-semibold text-[11px] transition-all cursor-pointer border-0 outline-none ${
+                className={`py-1.5 px-2 rounded-xl text-center font-semibold text-[11px] transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer border-0 outline-none ${
                   (settings.wallpaperOffsetY !== undefined ? settings.wallpaperOffsetY : 50) === item.val
                     ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)]'
                     : 'bg-white dark:bg-white/[0.04] text-[#141413] dark:text-[#ece6dc] hover:bg-[#f5f0e8] dark:hover:bg-white/[0.08] dark:hover:text-[#faf9f5] shadow-xs'
@@ -859,7 +892,7 @@ export const WallpaperTab: React.FC<WallpaperTabProps> = ({ settings, onUpdate }
                 key={item.val}
                 type="button"
                 onClick={() => onUpdate({ wallpaperOffsetX: item.val })}
-                className={`py-1.5 px-2 rounded-xl text-center font-semibold text-[11px] transition-all cursor-pointer border-0 outline-none ${
+                className={`py-1.5 px-2 rounded-xl text-center font-semibold text-[11px] transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer border-0 outline-none ${
                   (settings.wallpaperOffsetX ?? 50) === item.val
                     ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)]'
                     : 'bg-white dark:bg-white/[0.04] text-[#141413] dark:text-[#ece6dc] hover:bg-[#f5f0e8] dark:hover:bg-white/[0.08] dark:hover:text-[#faf9f5] shadow-xs'
@@ -933,7 +966,7 @@ export const WallpaperTab: React.FC<WallpaperTabProps> = ({ settings, onUpdate }
               key={tex.id}
               type="button"
               onClick={() => onUpdate({ wallpaperTexture: tex.id as WallpaperTexture })}
-              className={`py-2 px-2 rounded-xl text-center font-semibold text-[11px] transition-all cursor-pointer truncate border-0 outline-none ${
+              className={`py-2 px-2 rounded-xl text-center font-semibold text-[11px] transition-[background-color,color,box-shadow] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer truncate border-0 outline-none ${
                 (settings.wallpaperTexture || 'none') === tex.id
                   ? 'bg-[var(--accent-color)] text-[var(--accent-contrast,#ffffff)]'
                   : 'bg-white dark:bg-white/[0.04] text-[#141413] dark:text-[#ece6dc] hover:bg-[#f5f0e8] dark:hover:bg-white/[0.08] dark:hover:text-[#faf9f5] shadow-xs'
